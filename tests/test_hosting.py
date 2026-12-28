@@ -107,4 +107,4 @@ def test_review_page_explains_when_no_run_is_published(web):
     _, c = web
     for path in ("/review", "/brief"):
         r = c.get(path)
-        assert r.status_code == 200 and "No Price-Watch run has been published" in r.text and "README Step 6" in r.text
+        assert r.status_code == 200 and "No Price-Watch run has been published" in r.text and "build log, Step 6" in r.text

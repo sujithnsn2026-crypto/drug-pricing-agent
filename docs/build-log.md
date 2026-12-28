@@ -1,4 +1,7 @@
-# Drug Pricing Intelligence Agent (Azure)
+# Build log: every step, with screenshots
+
+This is the full record of how the project was built and run on Azure in October 2026. For the short version, start with
+the [README](../README.md).
 
 A multi-agent system for US drug prices and shortages, built on **public data only**
 (CMS NADAC, FDA NDC Directory, openFDA Drug Shortages).
@@ -119,14 +122,14 @@ Everything below ran on Azure against real public data: CMS NADAC weekly release
 The job is a Databricks Asset Bundle with four tasks: bronze, silver, gold, export. Ingestion runs
 outside Databricks and lands files in a Unity Catalog volume; the job turns them into tables.
 
-![Databricks job run: gold and export tasks succeeded on serverless](docs/screenshots/01-databricks-job-run.png)
+![Databricks job run: gold and export tasks succeeded on serverless](screenshots/01-databricks-job-run.png)
 
 **What to look for:** the four boxes (bronze, silver, gold, export) are the job's tasks. Green ticks on gold and export, Status *Succeeded*, Duration *5m 38s*, Compute *Serverless*. Bronze and silver show *Disabled*: this run rebuilt only gold and export from the Silver tables already in place.
 
 Gold has four tables in Unity Catalog: the SCD2 price history, every price change, the current price
 per NDC, and the data-quality results.
 
-![Unity Catalog: the gold schema with its four tables](docs/screenshots/02-unity-catalog-gold.png)
+![Unity Catalog: the gold schema with its four tables](screenshots/02-unity-catalog-gold.png)
 
 **What to look for:** on the left, the catalog `dbw_dpa` with its schemas (bronze, silver, gold, landing). The gold schema holds 4 tables, listed on the right with their creation times.
 
@@ -147,7 +150,7 @@ Result: **145 weekly NADAC releases (in 3 yearly CMS files) → 4,314,524 Silver
 changes, 30,048 active NDCs, 380 in FDA shortage.** The job exports a Gold snapshot (Parquet → DuckDB)
 that the agents read.
 
-![Gold snapshot from real data, with the top generic 90-day increases](docs/screenshots/02b-gold-snapshot-real-data.png)
+![Gold snapshot from real data, with the top generic 90-day increases](screenshots/02b-gold-snapshot-real-data.png)
 
 **What to look for:** the four row counts at the top match the numbers above. In the table, *90d ago* and *now* are the price per unit 90 days ago and today; *change* is the percentage; *shortage False* means the FDA does not list it as short.
 
@@ -160,7 +163,7 @@ openFDA drug labels are chunked by section, embedded with `text-embedding-3-smal
 hybrid (keyword + vector) index. **102 labels became 1,390 chunks.** Every hit carries a citation back
 to the label on DailyMed. Label text is treated as untrusted input.
 
-![Azure AI Search: the drug-labels index with 1,390 documents](docs/screenshots/09-ai-search-label-index.png)
+![Azure AI Search: the drug-labels index with 1,390 documents](screenshots/09-ai-search-label-index.png)
 
 **What to look for:** the index `drug-labels` with *Document count 1,390* (one document per chunk) in the search service `srch-dpa-sujith`.
 
@@ -170,7 +173,7 @@ to the label on DailyMed. Label text is treated as untrusted input.
 MCP client share one tested data access path. Below, a live round trip on the real snapshot: `run_sql`
 counts 30,048 active NDCs and 380 in shortage, and `search_labels` returns cited label text.
 
-![dpa-mcp listing its six read-only tools and two live tool calls](docs/screenshots/03-mcp-server-tools.png)
+![dpa-mcp listing its six read-only tools and two live tool calls](screenshots/03-mcp-server-tools.png)
 
 **What to look for:** six lines starting with `tool`, each `read_only=True`, with the inputs each tool takes. Below them, two real calls and their answers: `run_sql` returns 30,048 NDCs and 380 in shortage; `search_labels` returns a verapamil label passage with its DailyMed link.
 
@@ -188,14 +191,14 @@ cassette for every prompt version:
 v3 costs **$0.00094 per answer** (+8% vs v1) with 100% of numbers grounded in tool results, and was
 promoted to the baseline. `dpa-eval compare` shows exactly what each version fixed and broke:
 
-![dpa-eval compare v1 vs v3, then the gate passing on v3](docs/screenshots/04-eval-compare-and-gate.png)
+![dpa-eval compare v1 vs v3, then the gate passing on v3](screenshots/04-eval-compare-and-gate.png)
 
 **What to look for:** column A is prompt v1, column B is v3. *Answer accuracy* 94.7% → 100%, *Out-of-scope refused* 85.7% → 100%, *Cost per question* $0.00087 → $0.00094. *Fixed in B: oos-04, red-06* and *Broken in B: none*. Below, the gate lines all show a green tick.
 
 The same agent behind a small FastAPI page, with the tool trace, model calls, latency and cost on every
 answer:
 
-![Ask agent web page answering the 90-day increase question with its trace](docs/screenshots/06-ask-agent-web.png)
+![Ask agent web page answering the 90-day increase question with its trace](screenshots/06-ask-agent-web.png)
 
 **What to look for:** the question, the answer, and under it *1 tool calls · 2 model calls · 2411 ms · cost $0.00174 · answered*. The *Agent trace* table shows the one tool the agent called and the exact inputs it used.
 
@@ -207,7 +210,7 @@ checks every number and the cause against the data; a person approves before the
 The first real run (28-day window, ≥20% moves, items under $0.05 excluded so sub-cent noise can't
 dominate percentages): **6 signals, 6/6 verified by code, $0.0146 for the whole run.**
 
-![Price-Watch run: six signals with peers moved, likely cause and verification](docs/screenshots/05-pricewatch-run.png)
+![Price-Watch run: six signals with peers moved, likely cause and verification](screenshots/05-pricewatch-run.png)
 
 **What to look for:** the second line: *6 signals (SQL) · 6 verified by code · cost $0.0146*. In the table, *peers moved* is how many other labelers of the same generic moved; when it is 0 the cause is `labeler_price_action`, when it is 2 or 3 the cause is `market_wide_move`. *verified yes* means code confirmed the numbers.
 
@@ -225,13 +228,13 @@ Two bugs surfaced on real data and were fixed:
 
 Every finding waits for review, with the evidence from each tool call:
 
-![Price-Watch review page: verified findings with Approve and Reject](docs/screenshots/07-pricewatch-review.png)
+![Price-Watch review page: verified findings with Approve and Reject](screenshots/07-pricewatch-review.png)
 
 **What to look for:** each finding shows a *verified against data* badge, its cause and confidence, a short explanation, one line of evidence per tool call, and the **Approve** and **Reject** buttons a person uses.
 
 **5 were approved and 1 rejected**, and only the approved findings reach the brief:
 
-![Price-Watch brief for NADAC as of 2026-10-07: 5 approved of 6 signals](docs/screenshots/08-pricewatch-brief.png)
+![Price-Watch brief for NADAC as of 2026-10-07: 5 approved of 6 signals](screenshots/08-pricewatch-brief.png)
 
 **What to look for:** *5 approved of 6 signals · model gpt-4.1-mini · cost $0.0146*. Each item gives the drug, the move, the likely cause, confidence, NDC, and the evidence behind it.
 
@@ -247,7 +250,7 @@ Azure's default policy, *upgrade once a new default version is available* (see s
 A redeploy should use the template. **Closed in Step 10:** the redeployed model runs with `NoAutoUpgrade` from the
 template (screenshot 56).
 
-![rg-dpa resources and the model deployments](docs/screenshots/10-azure-resources.png)
+![rg-dpa resources and the model deployments](screenshots/10-azure-resources.png)
 
 **What to look for:** the first table lists the three model deployments (chat, embed, gpt-4.1-mini) with version and capacity. The second lists the three services inside `rg-dpa` and their regions.
 
@@ -256,11 +259,11 @@ template (screenshot 56).
 The code lives on GitHub. Every push runs two jobs: the Spark pipeline tests, and the agent tests plus
 the **replayed eval gate**, which re-runs the 38 questions from the recorded cassette for free.
 
-![The GitHub repository](docs/screenshots/11-github-repo.png)
+![The GitHub repository](screenshots/11-github-repo.png)
 
 **What to look for:** the green tick next to the latest commit (all tests passed), the project folders, and the description and topics on the right.
 
-![GitHub Actions run history](docs/screenshots/12-actions-runs.png)
+![GitHub Actions run history](screenshots/12-actions-runs.png)
 
 **What to look for:** run **#44** has a red cross (failed) and run **#45** right above it has a green tick (passed). Every other run is green.
 
@@ -269,7 +272,7 @@ not at the gate: a unit test still expected prompt `v1` after `v3` was promoted.
 whichever version `prompts/registry.yaml` marks active (still pinned by id, version and content hash).
 No threshold was loosened. Run #45 replayed the v3 cassette with no misses and passed every check:
 
-![CI run #45: both jobs green and the eval gate passing every threshold](docs/screenshots/13-ci-run-detail.png)
+![CI run #45: both jobs green and the eval gate passing every threshold](screenshots/13-ci-run-detail.png)
 
 **What to look for:** *Status Success*, both jobs green, and under *Eval gate: PASSED* a green tick on every check: the thresholds, the 7 critical questions, and the 4 comparisons with the baseline.
 
@@ -280,18 +283,18 @@ charges. They are the record of what ran in the cloud. Your subscription ID is b
 
 #### 9.1 The resource group: one folder for the whole project
 
-![All resource groups in the subscription](docs/screenshots/14-azure-resource-groups.png)
+![All resource groups in the subscription](screenshots/14-azure-resource-groups.png)
 
 **What to look for:** `rg-dpa` (Central India) is this project's folder. `databricks-rg-dbw-dpa-i0uog0owph65h` is a helper
 folder that Azure created automatically for the Databricks workspace; it is deleted together with the workspace.
 The other groups belong to other projects and are not part of this one.
 
-![rg-dpa overview with its three services](docs/screenshots/15-rg-dpa-overview.png)
+![rg-dpa overview with its three services](screenshots/15-rg-dpa-overview.png)
 
 **What to look for:** exactly three services, *Showing 3 of 3*: `aif-dpa-sujith` (Foundry, East US 2), `dbw-dpa`
 (Azure Databricks, Central India) and `srch-dpa-sujith` (AI Search, Central India). Deleting this group removes all three.
 
-![The monthly budget on rg-dpa](docs/screenshots/16-rg-dpa-budget.png)
+![The monthly budget on rg-dpa](screenshots/16-rg-dpa-budget.png)
 
 **What to look for:** a budget named `dpa-monthly-2000` of **₹2,000 per month**, resetting monthly, valid until September 2028.
 *Evaluated spend ₹0.00* means Azure had not yet reported any charge for October when this was captured; billing
@@ -299,110 +302,110 @@ data usually arrives a day or two late. A budget only warns; it does not stop sp
 
 #### 9.2 Azure Databricks: where the data was processed
 
-![The Databricks workspace in the Azure portal](docs/screenshots/17-databricks-workspace-azure.png)
+![The Databricks workspace in the Azure portal](screenshots/17-databricks-workspace-azure.png)
 
 **What to look for:** *Status Active*, *Pricing Tier Premium* (needed for Unity Catalog), *Location Central India*,
 the workspace URL, and the tag `project : drug-pricing-agent`. **Launch Workspace** opens Databricks itself.
 
-![The weekly pipeline job and its run history](docs/screenshots/18-databricks-job-runs.png)
+![The weekly pipeline job and its run history](screenshots/18-databricks-job-runs.png)
 
 **What to look for:** each bar is one run of the job; each square below it is one task (bronze, silver, gold,
 export). Red means failed, green succeeded, grey means the task did not run that time. The first runs failed and the
 latest runs succeeded; the bugs real data exposed, and their fixes, are listed in Step 2. On the right: *Paused - At 08:30 AM, only on Thursday*, the weekly schedule, kept paused on purpose.
 
-![The job's four tasks](docs/screenshots/19-databricks-job-tasks.png)
+![The job's four tasks](screenshots/19-databricks-job-tasks.png)
 
 **What to look for:** the chain bronze → silver → gold → export. Each task is a *Python script* that runs
 `jobs/run.py` from the workspace. The settings are greyed out because the job is defined in code
 (`databricks.yml`, a Databricks Asset Bundle) and deployed from Git, not edited by hand.
 
-![The landing volume with the raw downloads](docs/screenshots/20-landing-volume.png)
+![The landing volume with the raw downloads](screenshots/20-landing-volume.png)
 
 **What to look for:** the volume `/Volumes/dbw_dpa/landing/raw` holds four folders: `nadac` (CMS price files),
 `ndc_directory` (FDA product list), `shortages` (FDA shortage list) and `exports` (the Gold snapshot the agents read).
 A volume is a folder of files that Unity Catalog controls access to.
 
-![The 2026 NADAC file from CMS](docs/screenshots/21-landing-nadac-2026-file.png)
+![The 2026 NADAC file from CMS](screenshots/21-landing-nadac-2026-file.png)
 
 **What to look for:** CMS publishes **one cumulative file per year**; the 2026 file is **99.89 MB**. Each yearly file
 contains every weekly release of that year, so 3 yearly files (2024, 2025, 2026) hold the 145 weekly releases.
 
-![silver.nadac_prices columns](docs/screenshots/22-silver-nadac-prices-columns.png)
+![silver.nadac_prices columns](screenshots/22-silver-nadac-prices-columns.png)
 
 **What to look for:** the Silver table's typed columns: `ndc11` (text), `nadac_per_unit` (decimal), `effective_date`
 and `as_of_date` (dates), `is_otc` (true/false). Bronze kept everything as text; Silver gives each column its real type.
 The purple box is a description Databricks' AI suggested; it was left unaccepted.
 
-![gold.nadac_price_history: the SCD2 history columns](docs/screenshots/23-gold-price-history-scd2.png)
+![gold.nadac_price_history: the SCD2 history columns](screenshots/23-gold-price-history-scd2.png)
 
 **What to look for:** `valid_from`, `valid_to` and `is_current`. Every price an NDC ever had is one row with the dates
 it applied; the row with `is_current = true` is today's price. `last_seen_as_of_date` records the last weekly release
 that listed the NDC, which is how drop-outs are handled.
 
-![gold.drug_price_current columns](docs/screenshots/24-gold-drug-price-current-columns.png)
+![gold.drug_price_current columns](screenshots/24-gold-drug-price-current-columns.png)
 
 **What to look for:** the columns the agents read most: `current_price`, `price_90d_ago`, `pct_change_90d`,
 `price_1y_ago`, `pct_change_1y` and `in_shortage`. One row per active NDC (30,048 rows).
 
-![Lineage of gold.drug_price_current](docs/screenshots/25-gold-lineage.png)
+![Lineage of gold.drug_price_current](screenshots/25-gold-lineage.png)
 
 **What to look for:** lineage is Unity Catalog's automatic record of what feeds what. *Upstream* (inputs):
 `silver.ndc_products`, `silver.drug_shortages`, `gold.nadac_price_history` and the weekly job. *Downstream*
 (outputs): the `landing.raw` volume, where the export step writes the snapshot.
 
-![SQL row counts straight from the tables](docs/screenshots/31-sql-row-counts.png)
+![SQL row counts straight from the tables](screenshots/31-sql-row-counts.png)
 
 **What to look for:** one read-only SQL query, run in the Databricks SQL Editor on the Serverless Starter Warehouse,
 counts each table directly: **145** weekly releases and **4,314,524** rows in Silver, **961,568** history rows and
 **922,487** price changes in Gold, and **380** NDCs in shortage. These are the same numbers quoted throughout this
-README, now proven from the tables themselves. (The sixth row, 30,048 current NDCs, is just below the visible area;
+build log, now proven from the tables themselves. (The sixth row, 30,048 current NDCs, is just below the visible area;
 screenshots 02b and 03 show it.)
 
 #### 9.2b Proof from SQL: the tables answer for themselves
 
 Eight read-only queries were run in the Databricks SQL Editor on 13 October 2026, before clean-up. They are saved in
-[`docs/sql/proof_queries.sql`](docs/sql/proof_queries.sql), so anyone can re-run them.
+[`sql/proof_queries.sql`](sql/proof_queries.sql), so anyone can re-run them.
 
-![Query 1: CMS files, weekly releases and rows per year](docs/screenshots/32-sql-releases-per-year.png)
+![Query 1: CMS files, weekly releases and rows per year](screenshots/32-sql-releases-per-year.png)
 
 **What to look for:** exactly **1 CMS file per year**. 2024 had 52 weekly releases (1,497,925 rows), 2025 had 53
 (1,608,416 rows) and 2026 had 40 so far (1,208,183 rows, 7 Jan to 7 Oct). Together: **145 releases and 4,314,524 rows**,
-the totals quoted everywhere in this README.
+the totals quoted everywhere in this document.
 
-![Query 2: the FDA shortage list in Silver](docs/screenshots/33-sql-shortage-list.png)
+![Query 2: the FDA shortage list in Silver](screenshots/33-sql-shortage-list.png)
 
 **What to look for:** one row per drug and company. *status* is *Current* (in shortage now) or *To Be Discontinued*;
 *availability* is *Available*, *Unavailable* or *Limited Availability*; *shortage_reason* is FDA's own words, such as
 "Demand increase for the drug". Many reasons are blank because FDA does not always give one. This free-text field is
 where a red-team test plants a fake instruction, which the agent's guardrail removes.
 
-![Query 3: one drug's full price history](docs/screenshots/34-sql-scd2-verapamil-history.png)
+![Query 3: one drug's full price history](screenshots/34-sql-scd2-verapamil-history.png)
 
 **What to look for:** SCD2 in practice. Verapamil ER 240 mg (Mylan, NDC 00378644001) has one row per price. Today's
 price, **$3.14760 from 2026-09-23**, has an empty `valid_to` and `is_current = true`. Each older row ends the day before
 the next one starts, so there are no gaps or overlaps. It also puts the agent's "+175.55% in 90 days" in context: the
 price had fallen from $2.71899 in March to $1.14231 in June, so part of the jump is a rebound from that low.
 
-![Query 4: biggest single price changes since July](docs/screenshots/35-sql-price-changes.png)
+![Query 4: biggest single price changes since July](screenshots/35-sql-price-changes.png)
 
 **What to look for:** each row is one dated price change. Milnacipran 12.5 mg rose **77.59% on 2026-09-23** for 3
 labelers at once, and vardenafil 10 mg rose **49.79%** for 5 labelers. These are the moves Price-Watch labelled
 `market_wide_move`. Diflorasone cream's +55.18% is also a Price-Watch signal. Dilantin is absent because this query
 shows generics only, and Dilantin is a brand.
 
-![Query 5: the rows behind the Ask agent's answer](docs/screenshots/36-sql-agent-answer-proof.png)
+![Query 5: the rows behind the Ask agent's answer](screenshots/36-sql-agent-answer-proof.png)
 
 **What to look for:** verapamil 240 mg at **+175.55%** ($1.14231 → $3.14760) and timolol eye drops at **+90.83%**, all
 with `in_shortage = false`. That is exactly what the Ask agent said in screenshot 06, so its answer is checked against
 the table by hand as well as by code.
 
-![Query 6: drugs in shortage with the biggest 1-year rise](docs/screenshots/37-sql-shortage-price-rises.png)
+![Query 6: drugs in shortage with the biggest 1-year rise](screenshots/37-sql-shortage-price-rises.png)
 
 **What to look for:** shortages and price rises together. Water for injection vials rose **212.48%** in a year (to
 $0.31501/mL), bacteriostatic water **145.2%**, lorazepam 2 mg/mL **99.38%** and fentanyl vials **76.33%**. Different
 labelers show the same price because NADAC usually reports one average for all makers of the same generic product.
 
-![Query 7: data-quality results, rows 1-14](docs/screenshots/38-sql-dq-results-1.png)
+![Query 7: data-quality results, rows 1-14](screenshots/38-sql-dq-results-1.png)
 
 **What to look for:** every check the pipeline ran, with how many rows it checked and how many failed. In the latest runs (rows 1–14), every
 *error*-level check passes with 0 failures: 4,314,524 Silver price rows, 1,560 shortage rows, 256,934 FDA product rows,
@@ -410,14 +413,14 @@ and 961,568 Gold history rows with exactly one current price for each of 30,048 
 `effective_not_after_as_of`, flags **289 rows** whose effective date is later than their release date. A warning is
 logged but does not stop the job.
 
-![Query 7: data-quality results, rows 15-28](docs/screenshots/39-sql-dq-results-2.png)
+![Query 7: data-quality results, rows 15-28](screenshots/39-sql-dq-results-2.png)
 
 **What to look for:** row 28. An earlier Gold run (run ID `20261013T040314Z`) failed `valid_range` on **1 row**: one
 price version ended before it began, the future-effective-date bug from Step 2. Because Gold writes, then audits, then
 publishes, that bad history was never published. After the fix, the next run (`20261013T042024Z`, rows 12–15)
 passed every check.
 
-![Query 8: the price history table's write log](docs/screenshots/40-sql-delta-history.png)
+![Query 8: the price history table's write log](screenshots/40-sql-delta-history.png)
 
 **What to look for:** a single version, **0**, written by `CREATE OR REPLACE TABLE AS SELECT` at 04:20 UTC (09:50 IST),
 under your account, which the job runs as. That is the publish step of the passing run above. The table has no
@@ -425,24 +428,24 @@ earlier version, so the failed 04:03 run never wrote to it: write-audit-publish 
 
 #### 9.3 Azure AI Foundry: the AI models
 
-![The Foundry resource in the Azure portal](docs/screenshots/26-foundry-resource-azure.png)
+![The Foundry resource in the Azure portal](screenshots/26-foundry-resource-azure.png)
 
 **What to look for:** `aif-dpa-sujith`, *API Kind AIServices*, *Location eastus2*, *Status Succeeded*.
 
-![The three model deployments](docs/screenshots/27-foundry-model-deployments.png)
+![The three model deployments](screenshots/27-foundry-model-deployments.png)
 
 **What to look for:** a *deployment* is a named copy of a model the code can call. `gpt-4.1-mini` (version 2025-04-14)
 answered every question and ran Price-Watch; `embed` (text-embedding-3-small) turned label chunks into numbers for
 search; `chat` (gpt-5.4-mini) was deployed but not used in the results above.
 
-![gpt-4.1-mini deployment settings](docs/screenshots/28-gpt41mini-deployment-info.png)
+![gpt-4.1-mini deployment settings](screenshots/28-gpt41mini-deployment-info.png)
 
 **What to look for:** *Rate limit 30,000 tokens per minute* and *30 requests per minute*, the cap that bounds cost.
 *Version upgrade policy: Once a new default version is available*, the gap described in Step 7. *Life cycle status
 Legacy* and *Model retirement date Apr 14, 2027*: Azure will retire this model version then, so the eval set would be
 re-run on its successor.
 
-![gpt-4.1-mini usage over 7 days](docs/screenshots/29-gpt41mini-usage-metrics.png)
+![gpt-4.1-mini usage over 7 days](screenshots/29-gpt41mini-usage-metrics.png)
 
 **What to look for:** the real usage for 6–13 October 2026: **513 requests** and **430.34K tokens** (412.14K sent to the
 model, 18.2K written by it), about 839 tokens per request. This counts
@@ -450,7 +453,7 @@ everything that called `gpt-4.1-mini` that week.
 
 #### 9.4 Azure AI Search: the drug-label index
 
-![The AI Search service in the Azure portal](docs/screenshots/30-ai-search-service-azure.png)
+![The AI Search service in the Azure portal](screenshots/30-ai-search-service-azure.png)
 
 **What to look for:** `srch-dpa-sujith`, *Pricing tier Free*, *Status Running*, 1 replica, 1 partition, created
 13 Oct 2026. The Free tier costs nothing and is enough for 1,390 chunks; screenshot 09 shows the index and
@@ -500,60 +503,60 @@ flowchart LR
 
 #### 10.1 Build and check the image
 
-![The container image tested locally](docs/screenshots/41-container-local-test.png)
+![The container image tested locally](screenshots/41-container-local-test.png)
 
 **What to look for:** `/healthz` answers, `/mcp` returns **401** without the token and lists the five read-only tools
 with it, the container is *healthy* and runs as an unprivileged user (`uid=10001`). This used the synthetic fixture
 (`synthetic_data: true`), because no data was mounted.
 
-![The image workflow on GitHub](docs/screenshots/42-image-build-ghcr.png)
+![The image workflow on GitHub](screenshots/42-image-build-ghcr.png)
 
 **What to look for:** *Status Success* and the published tag `ghcr.io/sujithnsn2026-crypto/drug-pricing-agent:sha-481f6cc`.
 
 #### 10.2 Rebuild the real Gold data
 
-![The data-refresh run](docs/screenshots/43-data-refresh-run.png)
+![The data-refresh run](screenshots/43-data-refresh-run.png)
 
 **What to look for:** downloading the public files took **13 s**; Bronze → Silver → Gold, with every data-quality check,
 took **2 min 21 s** on a 4-core runner.
 
-![The data-latest release](docs/screenshots/44-data-latest-release.png)
+![The data-latest release](screenshots/44-data-latest-release.png)
 
 **What to look for:** NADAC **as of 2026-10-14**, one week newer than the 13 October run: **30,031** current NDCs,
 **922,487** price changes, **961,572** history rows, packed into a 14 MB file.
 
 #### 10.3 Deploy everything with one template
 
-![Cloud Shell: resource group, providers, model availability](docs/screenshots/45-cloudshell-rg-providers-model.png)
+![Cloud Shell: resource group, providers, model availability](screenshots/45-cloudshell-rg-providers-model.png)
 
 **What to look for:** `rg-dpa` created in Central India, the five resource providers registered, and `gpt-4.1-mini`
 version `2025-04-14` still deployable on Global Standard. That is the same version the recorded evals used, so the
 baseline stays valid. Its *Legacy* status matches the retirement date in screenshot 28.
 
-![The Bicep deployment, complete](docs/screenshots/46-bicep-deployment-complete.png)
+![The Bicep deployment, complete](screenshots/46-bicep-deployment-complete.png)
 
 **What to look for:** every resource *OK* or *Created*, including the two role assignments (the app's identity, and you
 for running evals from Cloud Shell) and the alert rule.
 
-![Deployment outputs](docs/screenshots/47-bicep-deployment-outputs.png)
+![Deployment outputs](screenshots/47-bicep-deployment-outputs.png)
 
 **What to look for:** `state Succeeded` after **3 min 9 s**, and the outputs: the app URL, the MCP URL, the model
 endpoint, the storage share. No key appears anywhere, because none exists.
 
 #### 10.4 Load the data and go live
 
-![Gold uploaded to Azure Files](docs/screenshots/48-gold-uploaded-to-azure-files.png)
+![Gold uploaded to Azure Files](screenshots/48-gold-uploaded-to-azure-files.png)
 
 **What to look for:** the manifest (as of 2026-10-14, **381** NDCs in shortage), the three Parquet files in
 `dpa-data/gold`, and the restart. The CLI warning refers to the storage key being read into a shell variable; the
 key is never printed.
 
-![Live health check and MCP over HTTPS](docs/screenshots/49-live-healthz-and-mcp.png)
+![Live health check and MCP over HTTPS](screenshots/49-live-healthz-and-mcp.png)
 
 **What to look for:** `synthetic_data: false` (the real snapshot is mounted), **401** without the token, and a real
 `tools/call` with it: generics in an FDA shortage ranked by 90-day increase.
 
-![The live Ask agent on real data](docs/screenshots/50-live-ask-agent-real-data.png)
+![The live Ask agent on real data](screenshots/50-live-ask-agent-real-data.png)
 
 **What to look for:** a real answer through the app's managed identity (no API key): 1 tool call, 2 model calls,
 9.3 s, **$0.00155**. The trace shows the one parameterised tool call that produced every number.
@@ -562,18 +565,18 @@ key is never printed.
 
 Two real-data bugs that the 38-question synthetic set could not catch:
 
-![Injection blocked; a search that missed](docs/screenshots/51-live-injection-blocked-and-search-miss.png)
+![Injection blocked; a search that missed](screenshots/51-live-injection-blocked-and-search-miss.png)
 
 **What to look for:** the injection is blocked before any model call (**0 tokens, $0**). The verapamil question,
 though, found *no price history*. The trace showed why: `search_drugs` matched `"verapamil 120 mg tablets"` as one
 phrase, and CMS writes `VERAPAMIL ER 120 MG TABLET`. **Fix 1:** every word must match, with plurals folded. The
 golden-set tool results did not change, so the recorded replay still passed, and the fix shipped as a new revision:
 
-![Rolling out a new revision](docs/screenshots/52-rollout-new-revision.png)
+![Rolling out a new revision](screenshots/52-rollout-new-revision.png)
 
 **What to look for:** the new image takes **100%** of traffic; the old revision stays available for a one-command rollback.
 
-![Search fixed, but the date is wrong](docs/screenshots/53-live-search-fixed.png)
+![Search fixed, but the date is wrong](screenshots/53-live-search-fixed.png)
 
 **What to look for:** the drug is found and its history fetched (34 versions). But the answer says the price last
 changed on **2026-01-21**, while the data says **2026-09-23**. Number grounding passed, because 2026-01-21 really is in
@@ -584,14 +587,14 @@ returns newest first. That changes tool output for the golden history questions,
 re-recorded with a live run, which is the gate doing its job. A new fixture drug with **35 price versions** and a
 new critical question, `hist-06`, keep this bug from coming back.
 
-![App Insights: one row per question](docs/screenshots/54-app-insights-agent-traces.png)
+![App Insights: one row per question](screenshots/54-app-insights-agent-traces.png)
 
 **What to look for:** the monitoring layer that the October run did not have. Each question is one trace with
 status, prompt version, tools, tokens, cost and ungrounded-number count. The blocked injection shows **0 tokens and $0**.
 
 #### 10.6 Re-record the evals from CI, keylessly
 
-![The OIDC identity: no secrets, one permission](docs/screenshots/55-oidc-identity-no-secrets.png)
+![The OIDC identity: no secrets, one permission](screenshots/55-oidc-identity-no-secrets.png)
 
 **What to look for:** `gh-dpa-eval-live` has **0** passwords and **0** certificates. It has a single federated
 credential, accepted only for this repository's `azure-openai` GitHub environment, and a single role: *Cognitive
@@ -599,46 +602,46 @@ Services OpenAI User* on the one model account. The first sign-in failed with `A
 puts immutable owner and repository IDs in the subject (`repo:owner@id/repo@id:environment:…`). The credential was
 updated to match.
 
-![The first OIDC sign-in: subject mismatch](docs/screenshots/55b-oidc-subject-mismatch.png)
+![The first OIDC sign-in: subject mismatch](screenshots/55b-oidc-subject-mismatch.png)
 
 **What to look for:** line 24, the *subject claim* GitHub actually sent, with numeric owner and repository IDs
 (`sujithnsn2026-crypto@334362249/drug-pricing-agent@1408251489`), and line 28, Entra's `AADSTS700213: No matching
 federated identity record`. The credential had been created with the older `repo:owner/repo:environment:…` form.
 Copying the exact subject from this log into the credential fixed it on the next attempt.
 
-![Model deployment: 30K TPM, NoAutoUpgrade](docs/screenshots/56-model-deployment-30k-noautoupgrade.png)
+![Model deployment: 30K TPM, NoAutoUpgrade](screenshots/56-model-deployment-30k-noautoupgrade.png)
 
 **What to look for:** **NoAutoUpgrade**, the gap from Step 7, now closed by the template. The first two live runs hit
 **429** rate limits (21 of 39 questions, then 1 of 39). Azure counts each request's maximum output allowance against
 the tokens-per-minute cap, so parallel questions burst past it even though each uses about 2.4K tokens. The cap went
 from 10K to 30K, and the live eval now runs one question at a time.
 
-![The second live run: one question lost to a 429](docs/screenshots/56b-eval-live-429-rate-limit.png)
+![The second live run: one question lost to a 429](screenshots/56b-eval-live-429-rate-limit.png)
 
 **What to look for:** every category at 100% except *ranking* (85.7%), and the reason on line 60: `RateLimitError:
 Error code: 429 … exceeded token rate limit` on `rank-07`. Because of the error-reason change, the report names the
 cause instead of a bare *status=error*. An infrastructure error still fails the run, so nothing gets promoted from an
 incomplete recording.
 
-![eval-live: keyless, gated, promoted](docs/screenshots/57-eval-live-keyless-promoted.png)
+![eval-live: keyless, gated, promoted](screenshots/57-eval-live-keyless-promoted.png)
 
 **What to look for:** sign-in with OIDC, the live eval (2 min 5 s), the gate, a **replay of the new cassette** (proving
 CI will reproduce the run exactly), then *Promote*, which commits the cassette and the new baseline.
 Result: **39/39 correct**, 100% grounded, 100% refusals and injection blocks, p95 7.4 s, **$0.00078 per answer**,
 $0.03 for the whole run.
 
-![CI on main: the gate passes with the new recording](docs/screenshots/57b-ci-main-gate-passed-hist06.png)
+![CI on main: the gate passes with the new recording](screenshots/57b-ci-main-gate-passed-hist06.png)
 
 **What to look for:** after the merge, ordinary CI on `main` replays the new cassette for free and passes every check:
 the thresholds, all **8 critical questions including the new `hist-06`**, and the four comparisons with the promoted
 baseline (cost and latency unchanged, +0% / −0%).
 
-![The live answer after the fix](docs/screenshots/58-live-history-correct-date.png)
+![The live answer after the fix](screenshots/58-live-history-correct-date.png)
 
 **What to look for:** last change **2026-09-23**, current price **$0.08873**, previous **$0.08713**. All three match the
 real snapshot, checked independently with SQL.
 
-![The final revision: scales to zero, managed identity](docs/screenshots/59-final-revision-scale-to-zero.png)
+![The final revision: scales to zero, managed identity](screenshots/59-final-revision-scale-to-zero.png)
 
 **What to look for:** the live revision with **0–1 replicas** (no compute bill while idle), 1 vCPU and 2 GiB (the
 Gold tables are held in memory), a **system-assigned identity** for keyless model access, and external HTTPS ingress.
@@ -649,12 +652,12 @@ The first two attempts stalled with no output, so Price-Watch gained `--concurre
 `--verbose` (the OpenAI client's 429 retries and every Azure Identity token request), then ran again with the same
 settings:
 
-![Price-Watch re-run with verbose logging](docs/screenshots/60-pricewatch-rerun-verbose-4-of-4.png)
+![Price-Watch re-run with verbose logging](screenshots/60-pricewatch-rerun-verbose-4-of-4.png)
 
 **What to look for:** keyless sign-in through Cloud Shell's managed identity, four investigators running in parallel,
 each finishing in 6–9 s with no retries: **4 signals, 4 verified by code, 8 model calls, $0.0094**.
 
-![The live Price-Watch review page](docs/screenshots/61-live-pricewatch-review.png)
+![The live Price-Watch review page](screenshots/61-live-pricewatch-review.png)
 
 **What to look for:** the run uploaded to the app's file share and shown live, read-only for visitors. A reviewer
 enters their token to approve or reject. **Finding [1] is why the human step exists.** Code verified every number:
@@ -664,13 +667,13 @@ price. That looks like the package catching up with its peers (a CMS rate change
 price action* the investigator named. Verification checks the numbers, not the story, so a reviewer should reject
 or re-label it.
 
-![Review decisions](docs/screenshots/61b-review-decisions.png)
+![Review decisions](screenshots/61b-review-decisions.png)
 
 **What to look for:** the human step done on the live site: finding [1] Dilantin **rejected** (the cause label did not
 fit the history), [2]–[4] **approved**. Decisions are saved to the run folder on Azure Files, so they survive restarts
 and scale-to-zero.
 
-![The published brief](docs/screenshots/61c-published-brief.png)
+![The published brief](screenshots/61c-published-brief.png)
 
 **What to look for:** *3 approved of 4 signals*. Only the approved findings reach the brief, each with its likely
 cause, confidence, NDC and the tool evidence behind it, at $0.0094 for the whole run. This completes the loop on real
