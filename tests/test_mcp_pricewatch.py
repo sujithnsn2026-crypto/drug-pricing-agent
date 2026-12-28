@@ -132,6 +132,49 @@ def test_detect_counts_peers_and_verifier_rejects_single_labeler_story(tmp_path,
     assert pricewatch.verify(_report(lone[0]) | {"likely_cause": "labeler_price_action"}, lone[0]) == []
 
 
+def _gold_with_sisters(tmp_path):
+    """The Dilantin case: one package jumps to the price its two sister packages have had for months."""
+    import duckdb
+    src, out = DEFAULT_FIXTURE, tmp_path / "gold_sisters"
+    out.mkdir()
+    con = duckdb.connect()
+    for t in ("drug_price_current", "fact_price_change", "nadac_price_history"):
+        con.execute(f"CREATE TABLE {t} AS SELECT * FROM read_parquet('{src}/{t}.parquet')")
+    desc, day, price = con.execute("SELECT ndc_description, change_date, new_price FROM fact_price_change "
+                                   "WHERE ndc11 = '70010000101' ORDER BY abs(pct_change) DESC LIMIT 1").fetchone()
+    for ndc in ("70010000197", "70010000198"):
+        con.execute("INSERT INTO nadac_price_history SELECT * REPLACE (? AS ndc11, ?::DATE - INTERVAL 90 DAY AS valid_from, "
+                    "NULL AS valid_to, ? AS nadac_per_unit) FROM nadac_price_history WHERE ndc11 = '70010000101' LIMIT 1",
+                    [ndc, day, price])
+    # a sister at a different price must not count
+    con.execute("INSERT INTO nadac_price_history SELECT * REPLACE ('70010000196' AS ndc11, ?::DATE - INTERVAL 90 DAY AS "
+                "valid_from, NULL AS valid_to, ? * 2 AS nadac_per_unit) FROM nadac_price_history WHERE ndc11 = '70010000101' "
+                "LIMIT 1", [day, price])
+    for t in ("drug_price_current", "fact_price_change", "nadac_price_history"):
+        con.execute(f"COPY {t} TO '{out}/{t}.parquet' (FORMAT parquet)")
+    return DuckDbGold(str(out))
+
+
+def test_verifier_catches_the_cause_a_reviewer_once_had_to_reject(tmp_path, db):
+    """19 Oct 2026: every number was right, but the cause was not. A person caught it; now code does."""
+    assert all(s["sister_packs_at_new_price"] == 0 for s in pricewatch.detect(db, days=120, threshold=20, top=10))
+    sig = pricewatch.detect(_gold_with_sisters(tmp_path), days=120, threshold=20, top=1)[0]
+    assert sig["ndc11"] == "70010000101" and sig["sister_packs_at_new_price"] == 2
+    issues = pricewatch.verify(_report(sig) | {"likely_cause": "labeler_price_action"}, sig)
+    assert any("price_alignment" in i for i in issues)
+    assert pricewatch.verify(_report(sig) | {"likely_cause": "price_alignment"}, sig) == []
+
+
+@pytest.mark.parametrize("sig,cause", [
+    ({"in_shortage": True, "sister_packs_at_new_price": 2, "peer_ndcs_moved": 3}, "shortage"),
+    ({"in_shortage": False, "sister_packs_at_new_price": 2, "peer_ndcs_moved": 3}, "price_alignment"),
+    ({"in_shortage": False, "sister_packs_at_new_price": 0, "peer_ndcs_moved": 3}, "market_wide_move"),
+    ({}, "labeler_price_action"),
+])
+def test_rule_cause_claims_only_what_the_data_proves(sig, cause):
+    assert pricewatch.rule_cause(sig) == cause and cause in pricewatch.CAUSES
+
+
 def _report(sig, **over):
     facts = {"old_price": sig["old_price"], "new_price": sig["new_price"], "pct_change": sig["pct_change"],
              "change_date": str(sig["change_date"])[:10], "in_shortage": sig["in_shortage"]}

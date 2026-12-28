@@ -9,9 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
 
 WORKDIR /app
 # Dependencies first, so code-only changes reuse the cached layer.
-COPY pyproject.toml ./
+COPY pyproject.toml constraints-agent.txt ./
 RUN mkdir -p src/dpa && touch src/dpa/__init__.py \
- && pip install -e ".[agent]" && rm -rf src
+ && pip install -e ".[agent]" -c constraints-agent.txt && rm -rf src
 COPY src ./src
 COPY prompts ./prompts
 COPY config ./config

@@ -1,0 +1,32 @@
+name: dependency-health
+
+# CI installs the exact versions in constraints-agent.txt, so an upstream release can't break a pull request.
+# This job does the opposite on purpose: every Monday it installs the newest versions allowed by pyproject.toml
+# and runs the same tests. Red here means "an update is coming that breaks us", found before a user finds it.
+# (DuckDB 2.0 removed the `x -> ...` syntax and broke Price-Watch on fresh installs. Nothing was watching then.)
+#
+# To accept the new versions:
+#   uv pip compile pyproject.toml --extra agent --universal --python-version 3.11 -o constraints-agent.txt --upgrade
+on:
+  schedule:
+    - cron: "15 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest-versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -e ".[agent]" pytest httpx
+      - run: >
+          pytest -q tests/test_agent_guards.py tests/test_agent_loop.py tests/test_evals.py
+          tests/test_mcp_pricewatch.py tests/test_hosting.py tests/test_trajectory.py tests/test_site.py
+      - run: |
+          dpa-eval run --mode replay --out evals/runs/health
+          dpa-eval gate evals/runs/health
