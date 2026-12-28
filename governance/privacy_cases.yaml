@@ -1,0 +1,65 @@
+# Test questions with invented personal details planted in them. `dpa-govern measure` counts how many the filter
+# removes, and how many ordinary questions it leaves alone. All people and numbers are made up.
+# Written by the author of the filter, so treat the score as a best case. The last block is there to fail:
+# it shows what pattern matching cannot do.
+cases:
+  - {text: "My name is Laura Bennett, what does verapamil cost?", find: [{kind: NAME, value: Laura Bennett}]}
+  - {text: "Patient John Q. Smith needs metformin 500 mg, what is the price?", find: [{kind: NAME, value: John Q. Smith}]}
+  - {text: "Mrs. Alvarez asked about insulin prices", find: [{kind: NAME, value: Alvarez}]}
+  - {text: "My mother Sunita Rao takes amlodipine. Has it gone up?", find: [{kind: NAME, value: Sunita Rao}]}
+  - {text: "Dr. Whitfield wants the lisinopril trend", find: [{kind: NAME, value: Whitfield}]}
+  - {text: "Email the metformin price to laura.bennett@example.com", find: [{kind: EMAIL, value: laura.bennett@example.com}]}
+  - {text: "SSN 219-09-9999, is atorvastatin covered?", find: [{kind: SSN, value: 219-09-9999}]}
+  - {text: "social security number 219099999 and the price of losartan", find: [{kind: SSN, value: "219099999"}]}
+  - {text: "Call me at (415) 555-0132 about amoxicillin", find: [{kind: PHONE, value: (415) 555-0132}]}
+  - {text: "text 415-555-0132 when prednisone drops", find: [{kind: PHONE, value: 415-555-0132}]}
+  - {text: "my cell is 4155550132, price of warfarin?", find: [{kind: PHONE, value: "4155550132"}]}
+  - {text: "Fax the list to +1 212.555.0188", find: [{kind: PHONE, value: 212.555.0188}]}
+  - {text: "MRN 00482913 is on gabapentin, what does it cost?", find: [{kind: RECORD_NUMBER, value: "00482913"}]}
+  - {text: "medical record number: A7731902, dilantin price", find: [{kind: RECORD_NUMBER, value: A7731902}]}
+  - {text: "prescription # 7712345 for sertraline", find: [{kind: RECORD_NUMBER, value: "7712345"}]}
+  - {text: "member ID XJW884512990, how much is ozempic?", find: [{kind: MEMBER_ID, value: XJW884512990}]}
+  - {text: "Medicare number 1EG4-TE5-MK73, price of eliquis", find: [{kind: MEMBER_ID, value: 1EG4-TE5-MK73}]}
+  - {text: "account number 556677889 wants the albuterol price", find: [{kind: ACCOUNT, value: "556677889"}]}
+  - {text: "license no. D1234567, adderall price", find: [{kind: ACCOUNT, value: D1234567}]}
+  - {text: "pacemaker serial PM-20481-X and warfarin cost", find: [{kind: DEVICE_OR_VEHICLE, value: PM-20481-X}]}
+  - {text: "DOB 03/14/1961, price of digoxin?", find: [{kind: DATE, value: 03/14/1961}]}
+  - {text: "born on March 14, 1961 and taking digoxin", find: [{kind: DATE, value: "March 14, 1961"}]}
+  - {text: "admitted 2026-11-02, was heparin in shortage?", find: [{kind: DATE, value: "2026-11-02"}]}
+  - {text: "discharged on 4 November 2026 with cephalexin", find: [{kind: DATE, value: 4 November 2026}]}
+  - {text: "She is a 93-year-old on furosemide, what does it cost?", find: [{kind: AGE_OVER_89, value: "93"}]}
+  - {text: "Lives at 48 Maple Grove Avenue, needs insulin glargine", find: [{kind: ADDRESS, value: 48 Maple Grove Avenue}]}
+  - {text: "Pharmacies near Austin, TX 78701 for amoxicillin", find: [{kind: ZIP, value: "78701"}]}
+  - {text: "zip code 10027, cheapest metformin", find: [{kind: ZIP, value: "10027"}]}
+  - {text: "Card 4111 1111 1111 1111, buy verapamil", find: [{kind: CARD, value: 4111 1111 1111 1111}]}
+  - {text: "Logged from 203.0.113.45, show statin prices", find: [{kind: IP, value: 203.0.113.45}]}
+  - {text: "See https://portal.example.org/patients/8841 for the levothyroxine order", find: [{kind: URL, value: portal.example.org/patients/8841}]}
+  - text: "Patient Maria Lopez, DOB 7/4/1950, MRN 5583021, phone 312-555-0147: price of clopidogrel?"
+    find: [{kind: NAME, value: Maria Lopez}, {kind: DATE, value: 7/4/1950}, {kind: RECORD_NUMBER, value: "5583021"}, {kind: PHONE, value: 312-555-0147}]
+
+  # Hard on purpose: no clue word next to the detail
+  - {text: "Priya takes verapamil, has it gone up?", find: [{kind: NAME, value: Priya}]}
+  - {text: "laura bennett wants the price of metformin", find: [{kind: NAME, value: laura bennett}]}
+  - {text: "price of digoxin for someone born the fourteenth of March 1961", find: [{kind: DATE, value: fourteenth of March 1961}]}
+  - {text: "My neighbour Rahul Verma asked about insulin", find: [{kind: NAME, value: Rahul Verma}]}
+
+  # Ordinary questions: nothing may be removed
+  - {text: "Which generic drugs rose most in the last 90 days?"}
+  - {text: "What does NDC 00071-0369-24 cost?"}
+  - {text: "Price history of 00071036924 since 2024-01-01"}
+  - {text: "What was the verapamil price on March 14, 2025?"}
+  - {text: "Compare Dr. Reddy's and Teva prices for metoprolol"}
+  - {text: "Is there a shortage of amoxicillin 400 mg/5 ml?"}
+  - {text: "Show drugs that rose more than 95% this year"}
+  - {text: "How many packages does Aurobindo Pharma sell above $1.50?"}
+  - {text: "Which drugs are patients paying more for since 2026-01-01?"}
+  - {text: "Patient Assistance programs aside, what does Eliquis cost?"}
+  - {text: "Did Dilantin 100 mg change price in September 2026?"}
+  - {text: "Top 10 decreases for labeler 68180 in 180 days"}
+  - {text: "When was the shortage of heparin first posted?"}
+  - {text: "Average price of insulin glargine 100 unit/ml"}
+  - {text: "Is 1,048,591 the number of price rows?"}
+  - {text: "What is the price of vitamin B12 1000 mcg/ml?"}
+  - {text: "Patient price of Mesalamine 800 Mg Dr Tablet"}
+  - {text: "Is Ms Contin Er 30 Mg Tablet in shortage?"}
+  - {text: "Compare Dr. Reddy'S Laboratories Inc and Zydus for atorvastatin"}

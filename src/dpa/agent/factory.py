@@ -8,6 +8,8 @@ from dpa.agent.agent import AskAgent
 from dpa.agent.data import DEFAULT_FIXTURE, DuckDbGold
 from dpa.agent.llm import AzureOpenAIClient, LLMClient, RecordingClient, ReplayClient
 from dpa.agent.tools import build_tools
+from dpa.governance.audit import audit_from_env
+from dpa.governance.policy import load_policy
 from dpa.llmops.cost import load_prices
 from dpa.llmops.prompts import load_prompt
 
@@ -38,4 +40,5 @@ def make_agent(mode: str = "live", model: str = DEFAULT_MODEL, prompt_version: s
     prompt = load_prompt("ask_agent", prompt_version)
     db = db or DuckDbGold(gold_dir)
     llm = llm or make_llm(mode, model, prompt.version, cassette)
-    return AskAgent(llm, build_tools(db), prompt, model, prices=load_prices(), as_of_date=db.as_of_date())
+    return AskAgent(llm, build_tools(db), prompt, model, prices=load_prices(), as_of_date=db.as_of_date(),
+                    policy=load_policy(), audit=audit_from_env())

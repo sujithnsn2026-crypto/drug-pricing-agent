@@ -1,0 +1,9 @@
+# Risk register. Likelihood and impact are 1 (low) to 3 (high), judged by the owner before and after the controls.
+risks:
+  - {id: R1, risk: "The AI gives a true number but a wrong reason, and a person believes it", before: [3, 3], after: [2, 2], controls: [C06, C14], happened: I1, left: "The next wrong reason will look different. A person still has the last word."}
+  - {id: R2, risk: "Someone types patient details into the question box", before: [2, 3], after: [1, 2], controls: [C03, C05, C13], left: "Names with no clue word next to them get through. The system is not approved for patient data."}
+  - {id: R3, risk: "Hidden instructions in FDA text or a question take over the agent", before: [2, 3], after: [2, 1], controls: [C08, C09], left: "Other languages and encoded text pass the pattern check. The agent still has nothing it can change."}
+  - {id: R4, risk: "A finding makes a company look guilty of something it did not do", before: [2, 3], after: [1, 2], controls: [C06, C14], left: "The public page says what moved, and never says why unless the data proves it."}
+  - {id: R5, risk: "A model or library update changes behaviour without anyone noticing", before: [3, 2], after: [1, 2], controls: [C01, C10, C12], happened: I3, left: "The current model retires on 14 April 2027 and must be replaced through the same gate."}
+  - {id: R6, risk: "Heavy use or an attack runs up the bill", before: [2, 2], after: [1, 1], controls: [C02, C11], left: "Limits are kept in memory, so they are exact only with one copy of the app running."}
+  - {id: R7, risk: "39 test questions give more confidence than they should", before: [3, 2], after: [2, 2], controls: [C10], left: "Ranges are printed next to every score. More questions are the only real fix."}

@@ -1,0 +1,59 @@
+# The rulebook the agents obey. Loaded by src/dpa/governance/policy.py at start-up and before every model call.
+# Change it by pull request only: the diff, the reviewer and the date are the approval record.
+version: "1.0"
+owner: Sujith Nagella
+reviewed: 2026-12-28
+next_review: 2027-03-28   # `dpa-govern check --dates` fails after this day (runs every Monday)
+
+# --------------------------------------------------------------------------- AI inventory
+systems:
+  ask-agent:
+    purpose: Answer questions about US drug acquisition prices and FDA shortages from public data
+    users: Anyone with the link
+    not_for: Medical advice, dosing, choosing a treatment, or setting a price without a person
+    risk_tier: limited          # people talk to it directly, so it must say that it is an AI
+    enabled: true
+    models: [gpt-4.1-mini]
+    tools: [search_drugs, get_drug_price, top_price_changes, price_history, run_sql]
+    data_classes: [public]
+  price-watch:
+    purpose: Investigate unusual price moves and draft findings for a person to approve
+    users: One reviewer
+    not_for: Publishing anything a person has not approved, or accusing a company of wrongdoing
+    risk_tier: limited
+    enabled: true
+    models: [gpt-4.1-mini]
+    tools: [search_drugs, get_drug_price, top_price_changes, price_history, run_sql, search_labels]
+    data_classes: [public]
+
+# --------------------------------------------------------------------------- what may be used
+models:
+  gpt-4.1-mini:
+    provider: Azure OpenAI
+    retires: 2027-04-14         # `--dates` warns 90 days before and fails on the day
+    evidence: evals/baseline
+  embed:                        # deployment name; the model behind it is text-embedding-3-small
+    provider: Azure OpenAI
+    use: Turns FDA label text and label searches into numbers. It writes nothing.
+
+tools:                          # action: read | write | publish. Only read tools may run without a person.
+  search_drugs: {action: read}
+  get_drug_price: {action: read}
+  top_price_changes: {action: read}
+  price_history: {action: read}
+  run_sql: {action: read}       # parsed and allow-listed by sql_guard.py; the connection is read-only too
+  search_labels: {action: read}
+
+limits:
+  max_steps: 8                  # model turns in one run
+
+# --------------------------------------------------------------------------- people
+approvals:
+  publish_finding: person       # code cannot approve; a finding that failed verification cannot be approved at all
+  reason_required_for: [reject] # a rejection is how the system learns, so it must say why
+
+# --------------------------------------------------------------------------- privacy
+privacy:
+  personal_data: none           # the system needs none, so any that is typed is removed before the model sees it
+  store_question_text: false    # traces and the audit log keep facts about a run, never its text
+  min_recall: 0.85              # share of planted personal details the filter must remove (privacy_cases.yaml)

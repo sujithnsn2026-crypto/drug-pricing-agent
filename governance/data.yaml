@@ -1,0 +1,22 @@
+# Every column the agents can reach, with its class. A new column that is not listed here fails the build
+# (`dpa-govern check`), so data cannot quietly appear in front of a model.
+#   public      published by a government agency for anyone to use
+#   derived     calculated by this pipeline from public columns
+#   personal    about a person. Not allowed: there are none, and adding one fails the build.
+sources:
+  nadac: {name: CMS NADAC, url: "https://data.medicaid.gov", what: Average price US pharmacies pay}
+  ndc: {name: FDA NDC directory, url: "https://open.fda.gov/apis/drug/ndc/", what: Drug names and makers}
+  shortages: {name: FDA drug shortages, url: "https://open.fda.gov/apis/drug/drugshortages/", what: Current shortages}
+free_text: [shortage_reason]    # written by outsiders: scrubbed for hidden instructions before a model reads it
+tables:
+  drug_price_current:
+    public: [ndc11, ndc_description, generic_name, brand_name, labeler_name, dosage_form, route, marketing_category,
+              pharm_class, active_ingredients, is_generic, rate_setting_class, current_price, pricing_unit,
+              price_effective_date, shortage_status, shortage_reason, shortage_posted_date, as_of_date]
+    derived: [price_90d_ago, pct_change_90d, price_1y_ago, pct_change_1y, in_shortage]
+  fact_price_change:
+    public: [ndc11, pricing_unit, ndc_description, is_generic]
+    derived: [change_date, old_price, new_price, abs_change, pct_change]
+  nadac_price_history:
+    public: [ndc11, nadac_per_unit, pricing_unit, ndc_description, rate_setting_class, is_generic]
+    derived: [valid_from, valid_to, is_current, last_seen_as_of_date]

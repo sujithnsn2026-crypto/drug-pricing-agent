@@ -26,7 +26,9 @@ jobs:
       - run: pip install -e ".[agent]" pytest httpx
       - run: >
           pytest -q tests/test_agent_guards.py tests/test_agent_loop.py tests/test_evals.py
-          tests/test_mcp_pricewatch.py tests/test_hosting.py tests/test_trajectory.py tests/test_site.py
+          tests/test_mcp_pricewatch.py tests/test_hosting.py tests/test_trajectory.py tests/test_site.py tests/test_governance.py
+      # Red here means the policy review is overdue or the model has retired.
+      - run: dpa-govern check --dates
       - run: |
           dpa-eval run --mode replay --out evals/runs/health
           dpa-eval gate evals/runs/health

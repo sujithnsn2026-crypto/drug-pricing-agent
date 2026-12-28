@@ -1,11 +1,12 @@
 # The hosted app: web UI + Ask agent + MCP endpoint (/mcp), one process, no Spark.
 # Gold data is NOT baked in: it is mounted at /data/gold (Azure Files) so a weekly data
-# refresh needs no new image. Without a mount it falls back to the synthetic eval fixture.
+# refresh needs no new image. Upload a file named STOP there and every model call stops at once. Without a mount it falls back to the synthetic eval fixture.
 ARG BASE_IMAGE=python:3.12-slim
 FROM ${BASE_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
-    DPA_GOLD_DIR=/data/gold DPA_PRICEWATCH_DIR=/data/pricewatch_runs
+    DPA_GOLD_DIR=/data/gold DPA_PRICEWATCH_DIR=/data/pricewatch_runs \
+    DPA_KILL_SWITCH_FILE=/data/gold/STOP
 
 WORKDIR /app
 # Dependencies first, so code-only changes reuse the cached layer.
@@ -15,6 +16,7 @@ RUN mkdir -p src/dpa && touch src/dpa/__init__.py \
 COPY src ./src
 COPY prompts ./prompts
 COPY config ./config
+COPY governance ./governance
 COPY evals/fixture ./evals/fixture
 RUN pip install --no-deps -e . \
  && useradd --uid 10001 --no-create-home app && mkdir -p /data && chown app /data

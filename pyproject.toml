@@ -18,6 +18,7 @@ dpa-mcp = "dpa.ai.mcp_server:main"
 dpa-pricewatch = "dpa.ai.pricewatch:main"
 dpa-labels = "dpa.ai.labels:main"
 dpa-site = "dpa.site:main"
+dpa-govern = "dpa.governance.evidence:main"
 
 [project.optional-dependencies]
 # The agent + LLMOps layer. Runs without Spark: the agent reads Gold tables with DuckDB.

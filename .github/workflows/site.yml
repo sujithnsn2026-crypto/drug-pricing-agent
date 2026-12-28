@@ -11,7 +11,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths: ["site/**", "src/dpa/site.py", "src/dpa/ai/pricewatch.py", "evals/baseline/**"]
+    paths: ["site/**", "src/dpa/site.py", "src/dpa/ai/pricewatch.py", "src/dpa/governance/**", "governance/**", "evals/baseline/**"]
   workflow_dispatch:
 
 permissions:

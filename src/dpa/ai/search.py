@@ -15,6 +15,8 @@ from typing import Any, Callable, Protocol
 import requests
 
 from dpa.agent.tools import Tool, ToolError
+from dpa.governance.policy import load_policy
+from dpa.governance.privacy import redact
 
 SEARCH_API = "2024-07-01"
 SELECT = "id,set_id,generic_name,brand_name,section,title,content,url"
@@ -44,6 +46,7 @@ class AzureSearch:
         self.key, self.embed, self.semantic = key, embed, True
 
     def search(self, text, generic_name=None, section=None, top=5):
+        text = redact(text or "").text  # an outside MCP client may send anything; nothing personal leaves for Azure
         filters = []
         if generic_name:
             filters.append(f"search.ismatch('\"{_odata(generic_name)}\"', 'generic_name')")
@@ -96,6 +99,7 @@ def embedder(endpoint: str, deployment: str, dims: int = 512, api_key: str | Non
     client = OpenAI(base_url=f"{endpoint.rstrip('/')}/openai/v1/", api_key=key, max_retries=6)
 
     def embed(texts: list[str]) -> list[list[float]]:
+        load_policy().check_live_call(deployment)  # embeddings obey the same policy and off switch as chat
         out: list[list[float]] = []
         for i in range(0, len(texts), 64):
             r = client.embeddings.create(model=deployment, input=texts[i:i + 64], dimensions=dims)

@@ -21,6 +21,8 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Callable, Protocol
 
+from dpa.governance.policy import load_policy
+
 
 @dataclass
 class ToolCall:
@@ -102,6 +104,7 @@ class AzureOpenAIClient:
                               max_retries=int(os.environ.get("DPA_LLM_MAX_RETRIES", "3")))
 
     def complete(self, messages, tools, model, temperature=None, max_output_tokens=1200) -> LLMResponse:
+        load_policy().check_live_call(model)  # the one door every paid call goes through
         kwargs: dict = {"model": model, "messages": messages, "max_completion_tokens": max_output_tokens}
         if tools:
             kwargs["tools"] = tools

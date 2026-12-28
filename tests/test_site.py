@@ -48,3 +48,12 @@ def test_lookup_covers_every_package_once(tmp_path):
     out = site.lookup(db)
     assert len(out["rows"]) == site.headline(db)["packages"] == len({r[0] for r in out["rows"]})
     assert all(0 <= r[2] < len(out["labelers"]) for r in out["rows"])
+
+
+def test_governance_numbers_on_the_page_are_measured_not_typed(tmp_path):
+    data = site.build(DEFAULT_FIXTURE, str(tmp_path))["gov"]
+    first, _second, miss = data["examples"]
+    assert "Lopez" in first[0] and "opez" not in first[1] and miss[0] == miss[1]
+    assert data["privacy"]["removed"] < data["privacy"]["details"], "the page says misses exist"
+    for name in ("collect", "clean", "remember", "ask", "hunt", "decide"):
+        assert list((tmp_path / "assets").glob(f"step-?-{name}.webp"))

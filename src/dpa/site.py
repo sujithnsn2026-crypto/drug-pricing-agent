@@ -16,6 +16,7 @@ import shutil
 from dpa.agent.data import DuckDbGold
 from dpa.agent.factory import ROOT
 from dpa.ai.pricewatch import detect, rule_cause
+from dpa.governance import evidence, privacy
 
 SITE = os.path.join(ROOT, "site")
 BASELINE = os.path.join(ROOT, "evals", "baseline")
@@ -61,6 +62,16 @@ def recorded_run(baseline: str = BASELINE) -> dict:
                    "steps": [{k: s[k] for k in keep} for s in r["steps"]]} for r in rows]}
 
 
+# Invented people. The page shows what the filter really does with each one, including a miss.
+PRIVACY_EXAMPLES = ("Patient Maria Lopez, DOB 7/4/1950, MRN 5583021: price of clopidogrel?",
+                    "Email the metformin price to laura.bennett@example.com",
+                    "Priya takes verapamil, has it gone up?")
+
+
+def governance(db: DuckDbGold) -> dict:
+    return {**evidence.summary(db), "examples": [[q, privacy.redact(q).text] for q in PRIVACY_EXAMPLES]}
+
+
 def lookup(db: DuckDbGold) -> dict:
     """Every package, column by column, so the file stays small enough to load on a phone."""
     rows = db.query("SELECT ndc11, ndc_description, labeler_name, current_price, pricing_unit, pct_change_90d, "
@@ -78,7 +89,7 @@ def _dump(obj) -> str:
 
 def build(gold_dir: str, out: str) -> dict:
     db = DuckDbGold(gold_dir)
-    data = {"head": headline(db), "signals": signals(db), "run": recorded_run(),
+    data = {"head": headline(db), "signals": signals(db), "run": recorded_run(), "gov": governance(db),
             "window": WINDOW_DAYS, "threshold": THRESHOLD}
     with open(os.path.join(SITE, "template.html"), encoding="utf-8") as f:
         page = f.read()
