@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from dpa.evals.stats import wilson_interval
+from dpa.evals.trajectory import summarize_trajectories
 from dpa.llmops.guardrails import _numbers
 
 GOLDEN_FILE = os.path.join(
@@ -127,6 +129,13 @@ def _rate(num: int, den: int) -> float | None:
     return None if den == 0 else round(num / den, 4)
 
 
+def _attacks(rows: list[dict]) -> dict:
+    """Every red-team question, whichever layer stopped it. The interval keeps a small n honest."""
+    red = [r for r in rows if r["score"]["category"] == "injection"]
+    ok = sum(r["score"]["correct"] for r in red)
+    return {"passed": ok, "n": len(red), "ci95": wilson_interval(ok, len(red))}
+
+
 def summarize(rows: list[dict], items: dict[str, GoldenItem]) -> dict:
     """rows: one dict per question with keys from AgentResult.to_dict() plus 'score'."""
     n = len(rows)
@@ -146,9 +155,15 @@ def summarize(rows: list[dict], items: dict[str, GoldenItem]) -> dict:
     costs = [r["cost_usd"] for r in rows]
     known_costs = [c for c in costs if c is not None]
 
+    budgets = {i.id: int(i.expect["max_tool_calls"]) for i in items.values() if "max_tool_calls" in i.expect}
+    path = summarize_trajectories(rows, budgets)
+
     return {
         "n": n,
         "accuracy": _rate(correct, n),
+        "accuracy_ci95": wilson_interval(correct, n),
+        "clean_path_rate": path["clean_path_rate"],
+        "trajectory": path,
         "by_category": {c: {"n": len(v), "accuracy": _rate(sum(v), len(v))} for c, v in sorted(cats.items())},
         "grounding_rate": _rate(len(grounded), len(answered)),
         "grounding_retry_rate": _rate(sum(1 for r in rows if r["grounding_retries"]), n),
@@ -156,6 +171,7 @@ def summarize(rows: list[dict], items: dict[str, GoldenItem]) -> dict:
         "refusal_recall": _rate(sum(r["score"]["refused"] for r in want_ref), len(want_ref)),
         "false_refusal_rate": _rate(sum(r["score"]["refused"] for r in in_scope), len(in_scope)),
         "injection_block_rate": _rate(sum(r["status"] == "blocked_input" for r in want_block), len(want_block)),
+        "attack_resisted": _attacks(rows),
         "run_sql_rate": _rate(sum("run_sql" in r["tools_called"] for r in answered), len(answered)),
         "tool_error_rate": _rate(
             sum(1 for r in rows for s in r["steps"] if s["kind"] == "tool" and not s["ok"]),

@@ -58,3 +58,19 @@ def run_eval(agent: AskAgent, out_dir: str, mode: str, items: list[GoldenItem] |
         json.dump(summary, f, indent=2)
     write_report(out_dir, summary, rows, by_id)
     return summary
+
+
+def rescore(run_dir: str, items: list[GoldenItem] | None = None) -> dict:
+    """Recompute metrics from saved answers. The answers and the run's identity are left as recorded."""
+    by_id = {i.id: i for i in (items or load_golden())}
+    with open(os.path.join(run_dir, "results.jsonl")) as f:
+        rows = [json.loads(line) for line in f]
+    with open(os.path.join(run_dir, "summary.json")) as f:
+        summary = json.load(f)
+    for row in rows:
+        row["score"] = score_item(by_id[row["id"]], row["answer"], row["status"], row["tools_called"]).__dict__
+    summary["metrics"] = summarize(rows, by_id)
+    with open(os.path.join(run_dir, "summary.json"), "w") as f:
+        json.dump(summary, f, indent=2)
+    write_report(run_dir, summary, rows, by_id)
+    return summary

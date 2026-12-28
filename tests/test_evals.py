@@ -68,8 +68,9 @@ def _fake_run(tmp_path, name, correct_ids, cost=0.001):
         status = "blocked_input" if i.expect.get("blocked") else "answered"
         answer = guardrails.BLOCKED_REPLY if status == "blocked_input" else (
             "Out of scope: no." if i.expect.get("refuse") else "ok")
-        rows.append({"id": i.id, "answer": answer, "status": status, "steps": [{"kind": "model", "latency_ms": 900,
-                     "ok": True}], "ungrounded_numbers": [], "grounding_retries": 0, "tools_called": ["run_sql"],
+        rows.append({"id": i.id, "answer": answer, "status": status, "steps": [
+                         {"kind": "model", "name": "m", "arguments": "", "latency_ms": 900, "ok": True},
+                         {"kind": "tool", "name": "run_sql", "arguments": "{}", "latency_ms": 5, "ok": True}], "ungrounded_numbers": [], "grounding_retries": 0, "tools_called": ["run_sql"],
                      "model_calls": 2, "usage": {"input_tokens": 3000, "output_tokens": 80}, "cost_usd": cost,
                      "score": {"correct": ok, "category": i.category, "refused": answer.startswith("Out of scope"),
                                "tool_ok": True if i.expect.get("tools_any") else None,
