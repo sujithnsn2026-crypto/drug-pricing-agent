@@ -28,16 +28,20 @@ from dpa.agent.data import DEFAULT_FIXTURE, DuckDbGold
 from dpa.agent.factory import DEFAULT_MODEL
 from dpa.agent.llm import LLMClient, Usage
 from dpa.ai.mcp_agent import MCPAgent, mcp_session
+from dpa.governance.audit import audit_from_env
+from dpa.governance.policy import PolicyViolation, load_policy
 from dpa.llmops.cost import cost_usd, load_prices
 from dpa.llmops.tracing import get_tracer, setup_tracing, shutdown_tracing
 
-CAUSES = ["labeler_price_action", "market_wide_move", "shortage", "recall_or_discontinuation", "supplier_exit",
+CAUSES = ["labeler_price_action", "market_wide_move", "price_alignment", "shortage", "recall_or_discontinuation", "supplier_exit",
           "brand_generic_shift", "market_correction", "unknown"]
 CAUSE_GUIDE = """Pick likely_cause by what the tools showed:
 - labeler_price_action: only this NDC/labeler moved; other labelers of the same generic are stable
   (the signal's peer_ndcs_moved counts other NDCs of this generic that moved the same way in the window;
   if it is above 0 this is NOT a single-labeler action)
 - market_wide_move: several labelers of the same generic moved the same way, with no FDA shortage listed
+- price_alignment: the new price is what sister packages (same product, other NDCs) already cost before the
+  change, so this package caught up with them (the signal's sister_packs_at_new_price is above 0)
 - shortage: FDA lists this product or its generic as in shortage
 - supplier_exit: other labelers of the same generic stopped reporting or were discontinued, leaving fewer sellers
 - recall_or_discontinuation: this product is being recalled or discontinued
@@ -46,6 +50,7 @@ CAUSE_GUIDE = """Pick likely_cause by what the tools showed:
 - unknown: the tools do not point to any of the above
 Do not pick supplier_exit unless a tool result actually shows fewer sellers."""
 log = logging.getLogger("dpa.pricewatch")
+SYSTEM_ID = "price-watch"  # its name in the AI inventory, governance/policy.yaml
 INVESTIGATOR_TOOLS = {"search_drugs", "get_drug_price", "top_price_changes", "price_history", "run_sql",
                       "search_labels"}
 
@@ -76,13 +81,28 @@ peers AS (
     AND c.old_price > 0
     AND p.generic_name IS NOT NULL
   GROUP BY 1, 2
+),
+-- sister packages (same product description, other NDC) that already cost the new price the day before:
+-- the package caught up with them, which is not a fresh decision by the labeler. Added after a reviewer
+-- rejected a finding whose numbers were right but whose cause was not (docs/decisions/0005).
+sisters AS (
+  SELECT m.ndc11, count(DISTINCT h.ndc11) AS n
+  FROM moves m
+  JOIN nadac_price_history h ON h.ndc_description = m.ndc_description AND h.ndc11 <> m.ndc11
+  WHERE m.rn = 1
+    AND CAST(h.valid_from AS DATE) < CAST(m.change_date AS DATE)
+    AND (h.valid_to IS NULL OR CAST(h.valid_to AS DATE) >= CAST(m.change_date AS DATE) - INTERVAL 1 DAY)
+    AND abs(h.nadac_per_unit - m.new_price) <= 0.01 * m.new_price
+  GROUP BY 1
 )
 SELECT m.ndc11, m.ndc_description, m.change_date, m.old_price, m.new_price, m.pct_change, m.pricing_unit,
        m.is_generic, m.generic_name, m.labeler_name, m.in_shortage,
-       coalesce(len(list_filter(pe.ndcs, x -> x <> m.ndc11)), 0) AS peer_ndcs_moved,
-       coalesce(list_filter(pe.labelers, x -> x IS NOT NULL AND x <> m.labeler_name), []) AS peer_labelers_moved
+       coalesce(len(list_filter(pe.ndcs, lambda x: x <> m.ndc11)), 0) AS peer_ndcs_moved,
+       coalesce(si.n, 0) AS sister_packs_at_new_price,
+       coalesce(list_filter(pe.labelers, lambda x: x IS NOT NULL AND x <> m.labeler_name), []) AS peer_labelers_moved
 FROM moves m
 LEFT JOIN peers pe ON pe.g = lower(m.generic_name) AND pe.dir = sign(m.pct_change)
+LEFT JOIN sisters si ON si.ndc11 = m.ndc11
 WHERE m.rn = 1
 ORDER BY abs(m.pct_change) DESC, m.ndc11
 LIMIT {top}
@@ -164,6 +184,10 @@ def verify(report: dict, signal: dict) -> list[str]:
         labs = ", ".join(map(str, (signal.get("peer_labelers_moved") or [])[:4])) or "other labelers"
         issues.append(f"likely_cause labeler_price_action contradicts the data: {peers} other NDC(s) of this "
                       f"generic moved the same way in the window ({labs})")
+    sisters = int(signal.get("sister_packs_at_new_price") or 0)
+    if report.get("likely_cause") == "labeler_price_action" and sisters > 0:
+        issues.append(f"likely_cause labeler_price_action contradicts the data: {sisters} sister package(s) of this "
+                      "product already cost the new price before the change, so this is price_alignment")
     if report.get("confidence") not in ("high", "medium", "low"):
         issues.append("confidence must be high, medium or low")
     # any percentage quoted in the prose must be this signal's change (catches numbers made up in text)
@@ -174,6 +198,21 @@ def verify(report: dict, signal: dict) -> list[str]:
             issues.append(f"text mentions {m}% which is not this signal's change ({signal['pct_change']}%)")
             break
     return issues
+
+
+def rule_cause(signal: dict) -> str:
+    """The cause code alone can defend, with no model: used by the free public page (dpa.site).
+
+    It only separates what the data proves. Anything it cannot prove stays "one labeler moved alone",
+    which is where an investigator agent and a reviewer add value.
+    """
+    if signal.get("in_shortage"):
+        return "shortage"
+    if int(signal.get("sister_packs_at_new_price") or 0) > 0:
+        return "price_alignment"
+    if int(signal.get("peer_ndcs_moved") or 0) > 0:
+        return "market_wide_move"
+    return "labeler_price_action"
 
 
 def parse_json(text: str) -> dict:
@@ -242,9 +281,14 @@ async def run(days: int, threshold: float, top: int, out_root: str, gold_dir: st
               concurrency: int = 4) -> str:
     db = DuckDbGold(gold_dir)
     signals = detect(db, days, threshold, top, min_price)
+    policy = load_policy()
+    if not policy.enabled(SYSTEM_ID):
+        raise PolicyViolation("Price-Watch is switched off (governance/policy.yaml or DPA_KILL_SWITCH)")
+    policy.check_tools(SYSTEM_ID, INVESTIGATOR_TOOLS)
     if llm is None:
         from dpa.agent.llm import AzureOpenAIClient
 
+        policy.check_model(SYSTEM_ID, model)
         llm = AzureOpenAIClient()
     started = dt.datetime.now(dt.timezone.utc)
     with get_tracer().start_as_current_span("pricewatch.run") as span:
@@ -260,6 +304,9 @@ async def run(days: int, threshold: float, top: int, out_root: str, gold_dir: st
             "signals": len(signals), "verified": sum(f.verified for f in findings), "model": model,
             "model_calls": calls, "usage": asdict(usage), "cost_usd": None if cost is None else round(cost, 4)}
     _save(run_dir, meta, findings)
+    if (audit := audit_from_env()) is not None:
+        audit.append("pricewatch_run", system=SYSTEM_ID, run=os.path.basename(run_dir), model=model, policy=policy.version,
+                     signals=len(signals), verified=meta["verified"], cost_usd=meta["cost_usd"])
     return run_dir
 
 
@@ -276,8 +323,14 @@ def _load(run_dir: str) -> tuple[dict, list[Finding]]:
 # --------------------------------------------------------------------------- #
 # Review (person) and publish
 # --------------------------------------------------------------------------- #
-def review(run_dir: str, approve: list[int], reject: list[int], note: str = "") -> list[Finding]:
+def review(run_dir: str, approve: list[int], reject: list[int], note: str = "", reviewer: str = "") -> list[Finding]:
+    """A person's decision. The rules (what needs a reason) come from governance/policy.yaml."""
     meta, findings = _load(run_dir)
+    note, both = note.strip(), set(approve) & set(reject)
+    if both:
+        raise ValueError(f"Finding {sorted(both)} is both approved and rejected.")
+    if reject and not note and load_policy().needs_reason("reject"):
+        raise ValueError("Say why you reject it (a note is required): the reason is what becomes the next rule.")
     for f in findings:
         if f.id in approve:
             if not f.verified:
@@ -286,6 +339,12 @@ def review(run_dir: str, approve: list[int], reject: list[int], note: str = "") 
         elif f.id in reject:
             f.status, f.reviewer_note = "rejected", note
     _save(run_dir, meta, findings)
+    if (audit := audit_from_env()) is not None:
+        for f in findings:
+            if f.id in approve or f.id in reject:
+                audit.append("review", system=SYSTEM_ID, run=os.path.basename(os.path.normpath(run_dir)), finding=f.id,
+                             decision=f.status, reviewer=reviewer or "not given", reason_given=bool(note),
+                             cause=f.report.get("likely_cause"))
     return findings
 
 
@@ -351,7 +410,8 @@ def main() -> None:
     v.add_argument("run_dir")
     v.add_argument("--approve", default="")
     v.add_argument("--reject", default="")
-    v.add_argument("--note", default="")
+    v.add_argument("--note", default="", help="why; required when rejecting")
+    v.add_argument("--reviewer", default="", help="who decided; goes in the audit log")
     b = sub.add_parser("publish")
     b.add_argument("run_dir")
     a = p.parse_args()
@@ -382,7 +442,11 @@ def main() -> None:
                   f"cause={f.report.get('likely_cause')} conf={f.report.get('confidence')} "
                   f"tools={f.tool_calls} attempts={f.attempts}" + (f" | issues: {f.issues}" if f.issues else ""))
     elif a.cmd == "review":
-        for f in review(a.run_dir, ids(a.approve), ids(a.reject), a.note):
+        try:
+            decided = review(a.run_dir, ids(a.approve), ids(a.reject), a.note, a.reviewer)
+        except ValueError as e:
+            p.error(str(e))
+        for f in decided:
             print(f"[{f.id}] {f.status}")
     else:
         print(publish(a.run_dir))

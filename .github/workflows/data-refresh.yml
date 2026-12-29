@@ -6,7 +6,7 @@ name: data-refresh
 #
 # Why here and not Databricks: the hosted demo needs a weekly refresh of a few hundred MB of
 # data. A free GitHub runner (4 vCPU, 16 GB) does that at no cost; Databricks remains the
-# production path (README Steps 1-2) when data or users grow.
+# production path (docs/build-log.md, Steps 1-2) when data or users grow.
 on:
   workflow_dispatch:
   schedule:

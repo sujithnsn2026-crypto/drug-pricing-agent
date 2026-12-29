@@ -22,6 +22,7 @@ from pydantic import Field
 from dpa.agent.data import DEFAULT_FIXTURE, DuckDbGold
 from dpa.agent.tools import Tool, build_tools, call_tool
 from dpa.ai.search import make_search_tool, search_from_env
+from dpa.llmops.guardrails import sanitize_tool_output
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 _JSON_TYPES = {"string": str, "integer": int, "number": float, "boolean": bool}
@@ -64,7 +65,8 @@ def _wrap(tool: Tool):
     def fn(**kwargs) -> str:
         args = {k: v for k, v in kwargs.items() if v is not None}
         out, _ok, _rows = call_tool({tool.name: tool}, tool.name, args)
-        return out
+        # Label and shortage text is written by outsiders. Scrub it here so every MCP client is covered.
+        return sanitize_tool_output(out)[0]
 
     fn.__name__ = tool.name
     fn.__doc__ = tool.description

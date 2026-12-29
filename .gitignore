@@ -12,3 +12,4 @@ derby.log
 _traces/
 _local_eval/
 evals/runs/
+_site/

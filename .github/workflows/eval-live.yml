@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
   # The weekly schedule and the prompt/agent PR trigger are off while no Azure deployment exists
-  # (rg-dpa was deleted on 20 Oct 2026 to stop charges). Restore them after redeploying (README 10.7):
+  # (rg-dpa was deleted on 20 Oct 2026 to stop charges). Restore them after redeploying (docs/build-log.md, 10.7):
   # schedule:
   #   - cron: "30 3 * * 1"  # Mondays 03:30 UTC (09:00 IST)
   # pull_request:
@@ -53,7 +53,7 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -e ".[agent]"
+      - run: pip install -e ".[agent]" -c constraints-agent.txt
       - name: Sign in to Azure with OIDC (no secret)
         uses: azure/login@v2
         with:

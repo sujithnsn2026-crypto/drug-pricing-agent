@@ -1,0 +1,108 @@
+# What protects this system, and the proof. `dpa-govern check` fails the build if a code path or a test named here
+# does not exist, or if a risk on either OWASP list has no answer below.
+# nist: function of the NIST AI Risk Management Framework (Govern, Map, Measure, Manage).
+controls:
+  - id: C01
+    name: AI inventory and approved list
+    does: Each agent has a stated purpose, limits, model and tools. Anything not on the list stops it at start-up.
+    nist: Govern
+    owasp: [LLM03, LLM04, ASI02, ASI03, ASI04]
+    code: [governance/policy.yaml, src/dpa/governance/policy.py]
+    tests: [tests/test_governance.py::test_agent_refuses_to_start_outside_the_policy, tests/test_governance.py::test_live_client_checks_the_policy_before_any_call]
+  - id: C02
+    name: Off switch
+    does: Put a file named STOP next to the data and every paid model call stops, even in the middle of a run. No restart.
+    nist: Manage
+    owasp: [LLM06, ASI08, ASI10]
+    code: [src/dpa/governance/policy.py, src/dpa/agent/agent.py, src/dpa/agent/llm.py]
+    tests: [tests/test_governance.py::test_off_switch_stops_a_run_that_has_already_started, tests/test_governance.py::test_live_client_checks_the_policy_before_any_call]
+  - id: C03
+    name: Personal details filter
+    does: Removes names, dates of birth, ID numbers and contact details before the model, the traces or the log see them.
+    nist: Manage
+    owasp: [LLM02]
+    code: [src/dpa/governance/privacy.py, governance/privacy_cases.yaml]
+    tests: [tests/test_governance.py::test_personal_details_never_reach_the_model_trace_or_log, tests/test_governance.py::test_privacy_filter_meets_the_policy_and_leaves_real_questions_alone]
+  - id: C04
+    name: Data catalogue
+    does: Every column an agent can reach is listed with its class. A new or personal column fails the build.
+    nist: Map
+    owasp: [LLM02]
+    code: [governance/data.yaml, src/dpa/governance/evidence.py]
+    tests: [tests/test_governance.py::test_every_column_is_catalogued_and_a_new_one_fails]
+  - id: C05
+    name: Tamper-evident audit log
+    does: Records each answer and each human decision. Changing an old line breaks every line after it. With a secret key set, nobody can quietly rebuild it.
+    nist: Govern
+    owasp: [ASI09, ASI10]
+    code: [src/dpa/governance/audit.py]
+    tests: [tests/test_governance.py::test_audit_log_shows_any_change, tests/test_governance.py::test_no_record_no_answer]
+  - id: C06
+    name: A person decides
+    does: Findings are drafts until a person approves them. A finding that failed the code check cannot be approved, and a rejection needs a reason.
+    nist: Manage
+    owasp: [LLM03, LLM07, ASI09]
+    code: [src/dpa/ai/pricewatch.py]
+    tests: [tests/test_mcp_pricewatch.py::test_review_gate_and_publish, tests/test_governance.py::test_rejection_needs_a_reason_and_is_logged]
+  - id: C07
+    name: Numbers must come from tools
+    does: Code compares every number in an answer with the tool results. It catches made-up numbers, not a real number used wrongly.
+    nist: Measure
+    owasp: [LLM07]
+    code: [src/dpa/llmops/guardrails.py]
+    tests: [tests/test_agent_guards.py::test_grounding_flags_untraceable_numbers, tests/test_agent_loop.py::test_ungrounded_number_triggers_one_correction]
+  - id: C08
+    name: Outside text is treated as data
+    does: Hidden instructions are blocked in questions and scrubbed from FDA text, on every path including MCP.
+    nist: Manage
+    owasp: [LLM01, LLM08, ASI01, ASI06]
+    code: [src/dpa/llmops/guardrails.py, src/dpa/ai/mcp_server.py]
+    tests: [tests/test_agent_loop.py::test_planted_injection_never_reaches_model, tests/test_governance.py::test_attacks_meet_their_expected_result]
+  - id: C09
+    name: Read-only tools, two locks
+    does: SQL written by the model is parsed and allow-listed, and the database connection is read-only with file access off.
+    nist: Manage
+    owasp: [LLM03, LLM10, ASI02, ASI05]
+    code: [src/dpa/agent/sql_guard.py, src/dpa/agent/data.py]
+    tests: [tests/test_agent_guards.py::test_guard_rejects, tests/test_agent_guards.py::test_database_blocks_file_access_even_without_guard]
+  - id: C10
+    name: Quality gate on every push
+    does: 39 test questions, six of them attacks, run on every change. A drop in quality or one failed safety question blocks it.
+    nist: Measure
+    owasp: [LLM04, LLM07, ASI10]
+    code: [src/dpa/evals/gate.py, evals/gate.yaml, .github/workflows/ci.yml]
+    tests: [tests/test_evals.py::test_gate_pass_and_regression, tests/test_evals.py::test_committed_baseline_passes_gate_if_present]
+  - id: C11
+    name: Limits on use and cost
+    does: Caps on questions per day, per network, on steps in one run and on answer length.
+    nist: Manage
+    owasp: [LLM06, ASI08]
+    code: [src/dpa/ai/web.py, governance/policy.yaml]
+    tests: [tests/test_hosting.py::test_question_limits, tests/test_agent_loop.py::test_step_limit]
+  - id: C12
+    name: Locked versions, watched updates
+    does: Exact library versions in use, and a weekly job that tries the newest ones before a user meets them.
+    nist: Manage
+    owasp: [LLM04, ASI04]
+    code: [constraints-agent.txt, .github/workflows/dependency-health.yml, src/dpa/llmops/prompts.py]
+    tests: [tests/test_evals.py::test_prompt_registry]
+  - id: C13
+    name: Tells people it is an AI
+    does: The chat page says you are talking to an AI, that it can be wrong, and what not to type.
+    nist: Govern
+    owasp: [ASI09]
+    code: [src/dpa/ai/web.py]
+    tests: [tests/test_governance.py::test_chat_page_says_it_is_an_ai_and_shows_what_was_removed]
+  - id: C14
+    name: Code checks the AI's findings
+    does: A second check in plain code re-reads the data for every claim before a person sees it.
+    nist: Measure
+    owasp: [LLM07]
+    code: [src/dpa/ai/pricewatch.py]
+    tests: [tests/test_mcp_pricewatch.py::test_verify_catches_wrong_facts_and_made_up_percentages, tests/test_mcp_pricewatch.py::test_verifier_catches_the_cause_a_reviewer_once_had_to_reject]
+
+# Risks with no control of their own, and why. An honest "partly" is worth more than a tick.
+gaps:
+  LLM05: {status: partly, why: "Data comes only from US government sites and passes quality checks. A wrong price published there would still be believed, and no model is trained here."}
+  LLM09: {status: partly, why: "Only public FDA label text is indexed, so there is no private data to leak and no tenants to mix. Nobody has tested the index with poisoned documents."}
+  ASI07: {status: partly, why: "Agents never talk to each other. They talk to one tool server: over a local pipe, or over HTTPS with a token when one is set."}

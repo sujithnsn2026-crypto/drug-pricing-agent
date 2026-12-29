@@ -17,11 +17,13 @@ dpa-eval = "dpa.cli:eval_main"
 dpa-mcp = "dpa.ai.mcp_server:main"
 dpa-pricewatch = "dpa.ai.pricewatch:main"
 dpa-labels = "dpa.ai.labels:main"
+dpa-site = "dpa.site:main"
+dpa-govern = "dpa.governance.evidence:main"
 
 [project.optional-dependencies]
 # The agent + LLMOps layer. Runs without Spark: the agent reads Gold tables with DuckDB.
 agent = [
-    "duckdb>=1.1",
+    "duckdb>=1.3,<3",   # 1.3 brought `lambda x:`; 2.0 removed the old `x ->`, which broke Price-Watch once
     "sqlglot>=25",
     "openai>=1.60",
     "azure-identity>=1.17",

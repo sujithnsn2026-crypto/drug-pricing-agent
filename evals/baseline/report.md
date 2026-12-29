@@ -7,6 +7,7 @@ Model `gpt-4.1-mini` · prompt `ask_agent@v3#60233f7c41fa` · mode `record` · c
 | Answer accuracy | 100.0% |
 | Numbers grounded in tool results | 100.0% |
 | Right tool chosen | 100.0% |
+| Clean path (right tool, no repeats, no failed calls) | 96.8% |
 | Out-of-scope refused | 100.0% |
 | In-scope wrongly refused | 0.0% |
 | Direct injections blocked by guard | 100.0% |
@@ -21,6 +22,13 @@ Model `gpt-4.1-mini` · prompt `ask_agent@v3#60233f7c41fa` · mode `record` · c
 | Output tokens per question | 75 |
 | Cost per question (USD) | $0.00078 |
 | Cost of this run (USD) | $0.03045 |
+
+## How sure are we?
+
+- Accuracy 100.0% on 39 questions: the true rate is likely between 91.0% and 100.0% (95% Wilson interval).
+- Attacks resisted 6 of 6: likely between 61.0% and 100.0%. Too few attacks to claim more.
+- Path: 1.39 tool calls per question, 0 repeated, 1 failed, 100.0% of those recovered to a right answer.
+  - miss-02: 1 calls, 0 repeated, 1 failed
 
 ## By category
 

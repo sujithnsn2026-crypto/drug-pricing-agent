@@ -1,0 +1,26 @@
+# Things that went wrong, written up without blame. Each one had to leave behind a test.
+incidents:
+  - id: I1
+    date: 2026-10-19
+    what: A finding had every number right and the reason wrong. It said a company raised a price that had only caught up with its sister packs.
+    caught_by: Review before publishing
+    fix: Detection counts sister packs that already had the price, and the code check rejects that reason when there are any.
+    test: tests/test_mcp_pricewatch.py::test_verifier_catches_the_cause_a_reviewer_once_had_to_reject
+  - id: I2
+    date: 2026-10-19
+    what: The live app gave an old date for the last price change. Long histories were cut, and the newest rows were the ones lost.
+    caught_by: Trying the live app by hand
+    fix: History is returned newest first, and a drug with 35 price versions joined the test set.
+    test: tests/test_agent_guards.py::test_long_price_history_keeps_the_latest_versions
+  - id: I3
+    date: 2026-12-28
+    what: A new major version of the database library removed some syntax, so fresh installs of Price-Watch failed.
+    caught_by: A clean install before release
+    fix: Syntax changed, versions locked, and a weekly job tests the newest versions.
+    test: tests/test_mcp_pricewatch.py::test_detect_is_plain_sql_one_per_product
+  - id: I4
+    date: 2026-12-28
+    what: The Price-Watch agents read FDA text through a path that skipped the filter for hidden instructions. Only the Ask agent had it. No attack is known to have used it.
+    caught_by: This governance review
+    fix: The filter moved into the tool server, so every client is covered.
+    test: tests/test_governance.py::test_attacks_meet_their_expected_result

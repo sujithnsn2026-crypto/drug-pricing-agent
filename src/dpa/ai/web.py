@@ -10,6 +10,9 @@ Public-facing limits (env vars, all optional):
   DPA_HOURLY_LIMIT_PER_IP    questions per client IP per hour (default 20)
   DPA_ADMIN_TOKEN            needed to approve/reject Price-Watch findings; unset = review is read-only
   DPA_MCP_TOKEN              bearer token for /mcp (unset = open)
+  DPA_KILL_SWITCH_FILE       if this file exists, no model calls: stops a running app at once
+  DPA_KILL_SWITCH            on = the same, as a setting (needs a restart)
+  DPA_AUDIT_PATH             where the tamper-evident audit log goes (unset = no log)
 """
 from __future__ import annotations
 
@@ -24,15 +27,17 @@ import json
 import os
 import threading
 import time
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from dpa.agent.data import DEFAULT_FIXTURE, DuckDbGold
 from dpa.agent.factory import DEFAULT_MODEL, make_agent
 from dpa.ai import pricewatch
+from dpa.governance.policy import load_policy
 
 RUNS = os.getenv("DPA_PRICEWATCH_DIR", "pricewatch_runs")
 REPO_URL = "https://github.com/sujithnsn2026-crypto/drug-pricing-agent"
@@ -161,7 +166,9 @@ class Question(BaseModel):
 class Decision(BaseModel):
     run: str
     id: int
-    action: str
+    action: Literal["approve", "reject"]
+    note: str = Field(default="", max_length=500)
+    reviewer: str = Field(default="", max_length=80)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -169,6 +176,7 @@ def home() -> str:
     return f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Drug Pricing Agent</title>{STYLE}<div class=wrap>{NAV}
 <h1>Ask about US drug prices</h1><p class=sub>CMS NADAC acquisition prices and FDA shortages, answered by an agent with read-only tools. Every number comes from a tool result.</p>
+<p class=meta><b>You are talking to an AI, not a person.</b> It can be wrong. Please do not type anything about a person: names, dates of birth and ID numbers are removed before the AI sees them, but the filter is not perfect.</p>
 <form id=f><input id=q placeholder="e.g. Which generic drugs had the biggest price jump in the last 90 days?" autocomplete=off>
 <button>Ask</button></form><div id=out></div>{_footer()}</div>
 <script>
@@ -177,13 +185,14 @@ document.getElementById('f').onsubmit=async e=>{{e.preventDefault();const q=docu
 const card=document.createElement('div');card.className='card';card.innerHTML='<b>'+esc(q)+'</b><p class=meta>Working…</p>';out.prepend(card);
 const r=await fetch('api/ask',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{question:q}})}});const d=await r.json();
 const steps=d.steps||[];const rows=steps.filter(s=>s.kind=='tool').map(s=>'<tr><td><code>'+esc(s.name)+'</code></td><td><code>'+esc(String(s.arguments||'').slice(0,140))+'</code></td><td>'+(s.ok?'ok':'error')+'</td><td>'+(s.rows??'')+'</td></tr>').join('');
-card.innerHTML='<b>'+esc(q)+'</b><div class=ans>'+esc(d.answer||d.detail)+'</div><p class=meta>'+(d.tools_called||[]).length+' tool calls · '+(d.model_calls??'')+' model calls · '+Math.round(d.latency_ms||0)+' ms · cost '+(d.cost_usd!=null?'$'+Number(d.cost_usd).toFixed(5):'unknown')+(d.ungrounded_numbers&&d.ungrounded_numbers.length?' · ungrounded: '+esc(d.ungrounded_numbers.join(', ')):'')+' · '+esc(d.status)+'</p>'+(rows?'<details><summary class=meta>Agent trace</summary><table><tr><th>Tool</th><th>Arguments</th><th>Result</th><th>Rows</th></tr>'+rows+'</table></details>':'');}};
+card.innerHTML='<b>'+esc(d.question||q)+'</b>'+(d.notice?'<p class=meta><span class="pill bad">Removed</span> '+esc(d.notice)+'</p>':'')+'<div class=ans>'+esc(d.answer||d.detail)+'</div><p class=meta>'+(d.tools_called||[]).length+' tool calls · '+(d.model_calls??'')+' model calls · '+Math.round(d.latency_ms||0)+' ms · cost '+(d.cost_usd!=null?'$'+Number(d.cost_usd).toFixed(5):'unknown')+(d.ungrounded_numbers&&d.ungrounded_numbers.length?' · ungrounded: '+esc(d.ungrounded_numbers.join(', ')):'')+' · '+esc(d.status)+'</p>'+(rows?'<details><summary class=meta>Agent trace</summary><table><tr><th>Tool</th><th>Arguments</th><th>Result</th><th>Rows</th></tr>'+rows+'</table></details>':'');}};
 </script>"""
 
 
 @app.get("/healthz")
 def healthz() -> dict:
-    return {"ok": True, "as_of_date": _db().as_of_date(), "synthetic_data": using_fixture()}
+    return {"ok": True, "as_of_date": _db().as_of_date(), "synthetic_data": using_fixture(),
+            "policy_version": load_policy().version, "ai_enabled": load_policy().enabled("ask-agent")}
 
 
 @app.post("/api/ask")
@@ -214,8 +223,8 @@ def review_page() -> str:
                 "command line (<code>dpa-pricewatch run</code>): SQL finds unusual price moves, one agent per move "
                 "looks for the cause, code re-checks every number, and a reviewer approves findings here.</p>"
                 f"<p>The first run on real data (6 signals, 6/6 verified by code, $0.0146) is documented with "
-                f"screenshots in <a href=\"{REPO_URL}#step-6-price-watch-detect-in-sql-explain-with-agents-verify-in-code\">"
-                f"README Step 6</a>.</p>{_footer()}</div>")
+                f"screenshots in <a href=\"{REPO_URL}/blob/main/docs/build-log.md#step-6-price-watch-detect-in-sql-explain-with-agents-verify-in-code\">"
+                f"the build log, Step 6</a>.</p>{_footer()}</div>")
     d = json.load(open(os.path.join(run, "findings.json")))
     e = html.escape
     cards = []
@@ -223,7 +232,7 @@ def review_page() -> str:
         r = f["report"] or {}
         ev = "".join(f"<li><code>{e(str(x.get('tool')))}</code> {e(str(x.get('finding')))}</li>" for x in r.get("evidence", []))
         buttons = ("" if not f["verified"] or f["status"] != "pending_review" else
-                   f"<p class=rev hidden><button onclick=\"decide({f['id']},'approve')\">Approve</button> "
+                   f"<p class=rev hidden><input id=why{f['id']} maxlength=500 aria-label=\"Reason\" placeholder=\"Reason (required to reject)\" style=\"width:100%;box-sizing:border-box;margin-bottom:8px\"><button onclick=\"decide({f['id']},'approve')\">Approve</button> "
                    f"<button class=ghost onclick=\"decide({f['id']},'reject')\">Reject</button></p>")
         cards.append(f"""<div class=card><b>[{f['id']}] {e(str(r.get('headline') or f['signal']['ndc_description']))}</b>
 <p class=meta><span class="pill{'' if f['verified'] else ' bad'}">{'verified against data' if f['verified'] else 'failed verification'}</span>
@@ -236,13 +245,13 @@ def review_page() -> str:
 <p class=sub>NADAC as of {e(str(m.get('as_of_date')))} · {m['signals']} signals · {m['verified']} verified by code ·
  model {e(str(m['model']))} · cost {('$' + str(m.get('cost_usd'))) if m.get('cost_usd') is not None else 'unknown'}.
  Read-only for visitors; a reviewer enters their token to approve or reject findings for the brief.</p>
-<form id=rf style="max-width:420px"><input id=tok type=password autocomplete=off placeholder="Reviewer token"><button class=ghost>Review</button></form>
+<form id=rf style="max-width:560px"><input id=tok type=password autocomplete=off placeholder="Reviewer token"><input id=who autocomplete=name placeholder="Your name"><button class=ghost>Review</button></form>
 <p id=rmsg class=meta></p>{''.join(cards)}{_footer()}</div>
 <script>let TOKEN='';document.getElementById('rf').onsubmit=e=>{{e.preventDefault();TOKEN=document.getElementById('tok').value;
 document.querySelectorAll('.rev').forEach(x=>x.hidden=!TOKEN);}};
 async function decide(id,action){{const r=await fetch('api/review',{{method:'POST',headers:{{'Content-Type':'application/json','X-Admin-Token':TOKEN}},
-body:JSON.stringify({{run:{json.dumps(os.path.basename(run))},id,action}})}});
-if(r.ok){{location.reload();}}else{{document.getElementById('rmsg').textContent=r.status==403?'Wrong reviewer token.':'Could not save the decision.';}}}}</script>"""
+body:JSON.stringify({{run:{json.dumps(os.path.basename(run))},id,action,note:document.getElementById('why'+id).value,reviewer:document.getElementById('who').value}})}});
+if(r.ok){{location.reload();}}else{{document.getElementById('rmsg').textContent=r.status==403?'Wrong reviewer token.':((await r.json().catch(()=>({{}}))).detail||'Could not save the decision.');}}}}</script>"""
 
 
 @app.post("/api/review")
@@ -253,7 +262,8 @@ def api_review(dcs: Decision, x_admin_token: str | None = Header(default=None)) 
     if not os.path.exists(os.path.join(run, "findings.json")):
         raise HTTPException(404, "Run not found")
     try:
-        pricewatch.review(run, [dcs.id] if dcs.action == "approve" else [], [dcs.id] if dcs.action == "reject" else [])
+        pricewatch.review(run, [dcs.id] if dcs.action == "approve" else [], [dcs.id] if dcs.action == "reject" else [],
+                          note=dcs.note, reviewer=dcs.reviewer)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     pricewatch.publish(run)

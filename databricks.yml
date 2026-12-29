@@ -39,7 +39,7 @@ resources:
 
       # Ingestion runs OUTSIDE Databricks: data.medicaid.gov answers 403 to Databricks serverless
       # egress, while it works from Azure Cloud Shell or a GitHub Actions runner. The runner lands
-      # files in the Unity Catalog volume (see README "Weekly run"), then this job transforms them.
+      # files in the Unity Catalog volume (see docs/build-log.md), then this job transforms them.
       tasks:
         - task_key: bronze
           environment_key: default

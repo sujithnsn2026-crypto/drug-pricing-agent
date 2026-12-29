@@ -1,6 +1,7 @@
 """The Ask agent: a tool-calling loop with guardrails, tracing and cost accounting.
 
     question
+      -> policy switch (off = no answer) and privacy filter (personal details removed)
       -> input guardrail (block injection, no tokens spent)
       -> loop: model -> tool calls (read-only, sanitised results) -> model ...  (max_steps)
       -> number-grounding check -> one self-correction round if it fails
@@ -17,12 +18,17 @@ from opentelemetry.trace import Status, StatusCode
 
 from dpa.agent.llm import LLMClient, Usage
 from dpa.agent.tools import Tool, call_tool
+from dpa.governance import privacy
+from dpa.governance.audit import AuditLog
+from dpa.governance.policy import Policy
 from dpa.llmops import guardrails
 from dpa.llmops.cost import ModelPrice, cost_usd
 from dpa.llmops.prompts import Prompt
 from dpa.llmops.tracing import capture_content, get_tracer
 
 AGENT_NAME = "dpa-ask"
+SYSTEM_ID = "ask-agent"  # its name in the AI inventory, governance/policy.yaml
+OFF_REPLY = "The AI agent is switched off right now. Nothing was sent to a model."
 
 
 @dataclass
@@ -43,7 +49,7 @@ class Step:
 class AgentResult:
     question: str
     answer: str
-    status: str  # answered | blocked_input | max_steps | error
+    status: str  # answered | blocked_input | switched_off | max_steps | error
     model: str
     prompt_ref: str
     steps: list[Step] = field(default_factory=list)
@@ -57,6 +63,8 @@ class AgentResult:
     sanitized_spans: int = 0
     trace_id: str = ""
     error: str = ""
+    redacted: dict[str, int] = field(default_factory=dict)  # kind of personal detail -> how many were removed
+    notice: str = ""
 
     @property
     def tools_called(self) -> list[str]:
@@ -76,7 +84,8 @@ class AgentResult:
 class AskAgent:
     def __init__(self, llm: LLMClient, tools: dict[str, Tool], prompt: Prompt, model: str,
                  prices: dict[str, ModelPrice] | None = None, as_of_date: str = "",
-                 max_steps: int = 6, max_grounding_retries: int = 1, tracer: trace.Tracer | None = None):
+                 max_steps: int = 6, max_grounding_retries: int = 1, tracer: trace.Tracer | None = None,
+                 policy: Policy | None = None, audit: AuditLog | None = None):
         self.llm, self.tools, self.prompt, self.model = llm, tools, prompt, model
         self.prices = prices or {}
         self.as_of_date = as_of_date
@@ -84,18 +93,27 @@ class AskAgent:
         self.max_grounding_retries = max_grounding_retries
         self.tracer = tracer or get_tracer()
         self.tool_specs = [t.spec() for t in tools.values()]
+        self.policy, self.audit = policy, audit
+        if policy is not None:  # refuse to start outside the rulebook, not on the first question
+            policy.check_model(SYSTEM_ID, model)
+            policy.check_tools(SYSTEM_ID, tools)
+            policy.check_steps(SYSTEM_ID, max_steps)
 
     def ask(self, question: str) -> AgentResult:
         t0 = time.perf_counter()
+        # First of all: from here on, nothing (model, trace, result, log) holds the original text.
+        cleaned = privacy.redact(question or "")
+        question = cleaned.text
         res = AgentResult(question=question, answer="", status="answered", model=self.model,
-                          prompt_ref=self.prompt.ref)
+                          prompt_ref=self.prompt.ref, redacted=cleaned.removed,
+                          notice=privacy.NOTICE if cleaned.any else "")
         with self.tracer.start_as_current_span(f"invoke_agent {AGENT_NAME}") as root:
             res.trace_id = format(root.get_span_context().trace_id, "032x")
             root.set_attributes({
                 "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": AGENT_NAME,
                 "gen_ai.request.model": self.model, "dpa.prompt.id": self.prompt.id,
                 "dpa.prompt.version": self.prompt.version, "dpa.prompt.sha": self.prompt.sha,
-                "dpa.question.chars": len(question or ""),
+                "dpa.question.chars": len(question), "dpa.privacy.redacted": sum(cleaned.removed.values()),
             })
             if capture_content():
                 root.set_attribute("dpa.question", question)
@@ -125,10 +143,26 @@ class AskAgent:
             })
             if capture_content():
                 root.set_attribute("dpa.answer", res.answer)
+        self._record(res)
         return res
+
+    def _record(self, res: AgentResult) -> None:
+        """No record, no answer: if an audit log is configured and cannot be written, the answer is withheld."""
+        if self.audit is None:
+            return
+        try:
+            self.audit.append("answer", system=SYSTEM_ID, status=res.status, model=self.model, prompt=self.prompt.ref,
+                              policy=self.policy.version if self.policy else None, tools=res.tools_called,
+                              model_calls=res.model_calls, cost_usd=res.cost_usd, block_reason=res.input_block_reason,
+                              redacted=res.redacted, ungrounded=len(res.ungrounded_numbers), trace_id=res.trace_id)
+        except OSError as e:
+            res.status, res.error = "error", f"audit log not writable: {type(e).__name__}"
+            res.answer = "Sorry, this answer could not be recorded, so it was not released."
 
     # ------------------------------------------------------------------ #
     def _run(self, question: str, res: AgentResult) -> None:
+        if self._switched_off(res):
+            return
         check = guardrails.check_input(question)
         if check.blocked:
             with self.tracer.start_as_current_span("guardrail input") as s:
@@ -143,6 +177,8 @@ class AskAgent:
         evidence: list[str] = []
         final: str | None = None
         for _ in range(self.max_steps):
+            if self._switched_off(res):  # someone pulled the switch while this run was going
+                return
             resp = self._model_call(messages, res)
             messages.append(resp.as_message())
             if resp.tool_calls:
@@ -168,6 +204,12 @@ class AskAgent:
                           "for example about one drug or one time window.")
             return
         res.answer = final
+
+    def _switched_off(self, res: AgentResult) -> bool:
+        if self.policy is None or self.policy.enabled(SYSTEM_ID):
+            return False
+        res.status, res.answer = "switched_off", OFF_REPLY
+        return True
 
     def _model_call(self, messages: list[dict], res: AgentResult):
         with self.tracer.start_as_current_span(f"chat {self.model}") as s:

@@ -1,4 +1,4 @@
--- Read-only queries that prove the README's numbers straight from the Unity Catalog tables.
+-- Read-only queries that prove the numbers in docs/build-log.md straight from the Unity Catalog tables.
 -- Run in the Databricks SQL Editor (any SQL warehouse). Results are screenshots 31-40 in docs/screenshots.
 
 -- 0. Row counts per table (screenshot 31)

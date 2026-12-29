@@ -4,6 +4,7 @@
   dpa-eval run    --mode replay                             golden set from the cassette (free, CI)
   dpa-eval run    --mode record --model gpt-4.1-mini        golden set live, saving a new cassette
   dpa-eval gate   evals/runs/<run>                          pass/fail vs thresholds + baseline
+  dpa-eval rescore evals/baseline                           recompute metrics from saved answers (free)
   dpa-eval compare evals/runs/<a> evals/runs/<b>            A/B two runs (prompts or models)
   dpa-eval promote evals/runs/<run>                         make a run the new baseline
 """
@@ -88,6 +89,9 @@ def eval_main(argv: list[str] | None = None) -> int:
     c.add_argument("run_a")
     c.add_argument("run_b")
 
+    rs = sub.add_parser("rescore", help="recompute a run's metrics with the current scoring code; no model calls")
+    rs.add_argument("run_dir")
+
     pr = sub.add_parser("promote", help="make a run the new baseline")
     pr.add_argument("run_dir")
 
@@ -133,6 +137,14 @@ def eval_main(argv: list[str] | None = None) -> int:
         from dpa.evals.report import comparison_markdown
 
         print(comparison_markdown(load_summary(a.run_a), load_summary(a.run_b)))
+        return 0
+
+    if a.cmd == "rescore":
+        from dpa.evals.runner import rescore
+
+        rescore(a.run_dir)
+        with open(os.path.join(a.run_dir, "report.md")) as f:
+            print(f.read())
         return 0
 
     if a.cmd == "promote":

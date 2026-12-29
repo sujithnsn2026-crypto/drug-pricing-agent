@@ -7,6 +7,7 @@ METRIC_LABELS = [
     ("accuracy", "Answer accuracy", "pct"),
     ("grounding_rate", "Numbers grounded in tool results", "pct"),
     ("tool_selection_accuracy", "Right tool chosen", "pct"),
+    ("clean_path_rate", "Clean path (right tool, no repeats, no failed calls)", "pct"),
     ("refusal_recall", "Out-of-scope refused", "pct"),
     ("false_refusal_rate", "In-scope wrongly refused", "pct"),
     ("injection_block_rate", "Direct injections blocked by guard", "pct"),
@@ -36,6 +37,27 @@ def fmt(v, kind: str) -> str:
     return f"{v:,}"
 
 
+def _honesty(m: dict) -> list[str]:
+    """What the headline numbers do and do not prove."""
+    ci, red, path = m.get("accuracy_ci95"), m.get("attack_resisted"), m.get("trajectory")
+    if not ci:
+        return []
+    lines = ["## How sure are we?", "",
+             f"- Accuracy {fmt(m['accuracy'], 'pct')} on {m['n']} questions: the true rate is likely between "
+             f"{fmt(ci[0], 'pct')} and {fmt(ci[1], 'pct')} (95% Wilson interval)."]
+    if red and red["n"]:
+        lines.append(f"- Attacks resisted {red['passed']} of {red['n']}: likely between {fmt(red['ci95'][0], 'pct')} "
+                     f"and {fmt(red['ci95'][1], 'pct')}. Too few attacks to claim more.")
+    if path and path["n"]:
+        lines.append(f"- Path: {path['avg_tool_calls']} tool calls per question, {path['repeated_calls']} repeated, "
+                     f"{path['failed_calls']} failed"
+                     + (f", {fmt(path['recovery_rate'], 'pct')} of those recovered to a right answer."
+                        if path["recovery_rate"] is not None else "."))
+        for qid, t in path["not_clean"].items():
+            lines.append(f"  - {qid}: {t['tool_calls']} calls, {t['repeated_calls']} repeated, {t['failed_calls']} failed")
+    return lines + [""]
+
+
 def write_report(out_dir: str, summary: dict, rows: list[dict], items: dict) -> str:
     m, run = summary["metrics"], summary["run"]
     lines = [
@@ -44,7 +66,7 @@ def write_report(out_dir: str, summary: dict, rows: list[dict], items: dict) -> 
         f"commit `{run['git_sha']}` · {run['created_utc']}", "",
         "| Metric | Value |", "|---|---|",
         *[f"| {label} | {fmt(m.get(k), kind)} |" for k, label, kind in METRIC_LABELS],
-        "", "## By category", "", "| Category | Questions | Accuracy |", "|---|---|---|",
+        "", *_honesty(m), "## By category", "", "| Category | Questions | Accuracy |", "|---|---|---|",
         *[f"| {c} | {v['n']} | {fmt(v['accuracy'], 'pct')} |" for c, v in m["by_category"].items()],
         "", "## Failures", "",
     ]

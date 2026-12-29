@@ -6,7 +6,7 @@ name: image
 on:
   push:
     branches: [main]
-    paths: ["src/**", "prompts/**", "config/**", "evals/fixture/**", "pyproject.toml", "Dockerfile", ".dockerignore"]
+    paths: ["src/**", "prompts/**", "config/**", "evals/fixture/**", "pyproject.toml", "constraints-agent.txt", "Dockerfile", ".dockerignore"]
   workflow_dispatch:
 
 permissions:

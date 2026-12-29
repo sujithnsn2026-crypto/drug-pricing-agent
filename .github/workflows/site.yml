@@ -1,0 +1,50 @@
+name: site
+
+# Rebuilds the free public page (GitHub Pages) from the latest real Gold snapshot. No model and no cloud
+# account: SQL finds the moves and code states only what the data proves. Runs after every weekly data refresh,
+# and when the page itself changes.
+# One-time setup: Settings -> Pages -> Source: GitHub Actions.
+on:
+  workflow_run:
+    workflows: [data-refresh]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ["site/**", "src/dpa/site.py", "src/dpa/ai/pricewatch.py", "src/dpa/governance/**", "governance/**", "evals/baseline/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install -e ".[agent]" -c constraints-agent.txt
+      - name: Download the latest real Gold snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download data-latest --pattern gold-snapshot.tar.gz
+          tar -xzf gold-snapshot.tar.gz
+      - run: dpa-site build --gold-dir gold --out _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: _site}
+      - id: deploy
+        uses: actions/deploy-pages@v4
