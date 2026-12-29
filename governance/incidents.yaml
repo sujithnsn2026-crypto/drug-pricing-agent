@@ -3,7 +3,7 @@ incidents:
   - id: I1
     date: 2026-10-19
     what: A finding had every number right and the reason wrong. It said a company raised a price that had only caught up with its sister packs.
-    caught_by: The person reviewing it
+    caught_by: Review before publishing
     fix: Detection counts sister packs that already had the price, and the code check rejects that reason when there are any.
     test: tests/test_mcp_pricewatch.py::test_verifier_catches_the_cause_a_reviewer_once_had_to_reject
   - id: I2

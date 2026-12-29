@@ -132,7 +132,7 @@ Personal details the filter misses:
 
 |  | Date | What went wrong | Caught by | What changed |
 |---|---|---|---|---|
-| I1 | 2026-10-19 | A finding had every number right and the reason wrong. It said a company raised a price that had only caught up with its sister packs. | The person reviewing it | Detection counts sister packs that already had the price, and the code check rejects that reason when there are any. |
+| I1 | 2026-10-19 | A finding had every number right and the reason wrong. It said a company raised a price that had only caught up with its sister packs. | Review before publishing | Detection counts sister packs that already had the price, and the code check rejects that reason when there are any. |
 | I2 | 2026-10-19 | The live app gave an old date for the last price change. Long histories were cut, and the newest rows were the ones lost. | Trying the live app by hand | History is returned newest first, and a drug with 35 price versions joined the test set. |
 | I3 | 2026-12-28 | A new major version of the database library removed some syntax, so fresh installs of Price-Watch failed. | A clean install before release | Syntax changed, versions locked, and a weekly job tests the newest versions. |
 | I4 | 2026-12-28 | The Price-Watch agents read FDA text through a path that skipped the filter for hidden instructions. Only the Ask agent had it. No attack is known to have used it. | This governance review | The filter moved into the tool server, so every client is covered. |
